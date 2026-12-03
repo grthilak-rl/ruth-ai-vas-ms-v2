@@ -5,6 +5,43 @@ investigation. Newest first.
 
 ---
 
+## BL-40 · Flaky test: multi_model g2 (steady-state tick gap), now failing most runs
+
+**Status:** backlog · **Raised:** 2026-12-03 (camera Retire release tests)
+
+`tests/multi_model/test_multi_model_loop.py::test_g2_remove_down_to_one_streak_continues`
+fails on `assert max_gap(fall[3:]) < 0.3` (line 211): after PPE is removed,
+the gap between consecutive fall_detection ticks exceeds the 0.3 s
+wall-clock limit. First noted under BL-37 as a one-off; it is now frequent
+and fails on its own, so it has its own entry.
+
+- **Not caused by the Retire change.** g2 alone, against a migrated
+  throwaway DB: **2 of 3** runs failed on current code, and **4 of 5** on the
+  pre-Retire source (`/mnt/storage/ruth-backups/src-pre-retire-20261203-221804.tgz`).
+  Nothing in the Retire change touches the inference loop.
+- **Fails alone, unlike g8 (BL-37).** g8 never failed outside the full
+  suite; g2 fails with `-k g2`. So it is not (only) interference from
+  earlier tests.
+- **Two sizes of gap in the logs:**
+  - small overruns: 0.356 s (test-logs/20261120-120218), 0.349 s
+    (20261120-140556), 0.412 s (20261121-104314): wall-clock jitter
+    against a tight limit;
+  - one stall of **11.3 s** between frame 3 and the next tick
+    (20261203-233516). That run probably overlapped another session's
+    `make test` on the same host, but 11 s is far beyond jitter and
+    looks like a timeout (pool / Redis / client retry) inside a tick.
+  The gap values of the 2026-12-03 solo runs were not kept.
+- **Next:**
+  - Rerun g2 alone with the test's tick records printed (or `-s` with
+    loop debug logging) to see which await the long gap sits in.
+  - If only the small overruns remain, decide between widening the
+    steady-state limit (e.g. relative to the tick interval) and running
+    the multi_model suite with no other docker load on the host.
+  - Check whether the 11 s stall matches a configured timeout in the
+    loop, the session counter write or the fake runtime.
+
+---
+
 ## BL-39 · System Health header reads "healthy" while overall health is degraded
 
 **Status:** backlog · **Raised:** 2026-11-20 (camera models release)
@@ -49,6 +86,8 @@ analysed today. Since 2026-11-20 submitting any other model is refused with
 once too: a steady-state tick gap of 0.356 s against its 0.3 s wall-clock
 limit (test-logs/20261120-120218); the full rerun passed. Timing-based, like
 g8; no change to the inference loop was involved.
+**Update 2026-12-03:** g2 now fails most runs, also alone; moved to its own
+entry, BL-40.
 
 **Status:** backlog · **Raised:** 2026-11-19 (geofence release tests)
 
