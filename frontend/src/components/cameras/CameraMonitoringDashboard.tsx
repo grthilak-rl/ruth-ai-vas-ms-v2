@@ -91,6 +91,9 @@ interface CameraMonitoringDashboardProps {
    */
   showDisabled: boolean;
   onShowDisabledChange: (show: boolean) => void;
+  /** Same for cameras retired in VAS (hidden by default). Optional. */
+  showRetired?: boolean;
+  onShowRetiredChange?: (show: boolean) => void;
 }
 
 /** Operator-facing text for a failed picker change. */
@@ -107,6 +110,8 @@ export function CameraMonitoringDashboard({
   onRetry,
   showDisabled,
   onShowDisabledChange,
+  showRetired = false,
+  onShowRetiredChange,
 }: CameraMonitoringDashboardProps) {
   // Cameras auto-resume has given up on, for the tile badge (BL-11 A).
   const parkedCameras = useParkedCameras();
@@ -448,14 +453,26 @@ export function CameraMonitoringDashboard({
   // particularly in the empty state, where "no cameras" may be exactly
   // because every camera at this site is disabled.
   const disabledCamerasToggle = (
-    <label className="camera-monitoring-dashboard__show-disabled">
-      <input
-        type="checkbox"
-        checked={showDisabled}
-        onChange={(event) => onShowDisabledChange(event.target.checked)}
-      />
-      <span>Show disabled cameras</span>
-    </label>
+    <>
+      <label className="camera-monitoring-dashboard__show-disabled">
+        <input
+          type="checkbox"
+          checked={showDisabled}
+          onChange={(event) => onShowDisabledChange(event.target.checked)}
+        />
+        <span>Show disabled cameras</span>
+      </label>
+      {onShowRetiredChange && (
+        <label className="camera-monitoring-dashboard__show-disabled">
+          <input
+            type="checkbox"
+            checked={showRetired}
+            onChange={(event) => onShowRetiredChange(event.target.checked)}
+          />
+          <span>Show retired cameras</span>
+        </label>
+      )}
+    </>
   );
 
   // Viewing Pane entry. Shared by the loading / empty / main toolbars so the

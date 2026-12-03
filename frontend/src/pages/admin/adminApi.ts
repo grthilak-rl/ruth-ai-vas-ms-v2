@@ -75,21 +75,28 @@ export function clearAdminToken(): void {
 export class AdminApiError extends Error {
   readonly status: number;
   readonly retryAfterSeconds?: number;
+  /** Machine-readable `detail.error` from the server, when it sent one. */
+  readonly code?: string;
 
-  constructor(status: number, message: string, retryAfterSeconds?: number) {
+  constructor(status: number, message: string, retryAfterSeconds?: number, code?: string) {
     super(message);
     this.name = 'AdminApiError';
     this.status = status;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.code = code;
   }
 }
 
 async function errorFromResponse(response: Response): Promise<AdminApiError> {
   let message = response.statusText || `HTTP ${response.status}`;
+  let code: string | undefined;
   try {
     const body = await response.json();
     if (typeof body?.detail?.message === 'string') {
       message = body.detail.message;
+    }
+    if (typeof body?.detail?.error === 'string') {
+      code = body.detail.error;
     }
   } catch {
     // Non-JSON error body; keep the status text.
@@ -98,7 +105,8 @@ async function errorFromResponse(response: Response): Promise<AdminApiError> {
   return new AdminApiError(
     response.status,
     message,
-    Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined
+    Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined,
+    code
   );
 }
 

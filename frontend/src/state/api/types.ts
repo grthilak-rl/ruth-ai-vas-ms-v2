@@ -605,6 +605,12 @@ export interface Device {
    */
   enabled?: boolean;
 
+  /**
+   * Set when the camera was retired in VAS: out of service for good, its
+   * footage and history kept. Lists leave these out unless includeRetired.
+   */
+  retired_at?: string | null;
+
   /** Streaming and inference status */
   streaming: DeviceStreaming;
 }

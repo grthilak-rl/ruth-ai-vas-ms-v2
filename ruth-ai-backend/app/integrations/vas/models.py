@@ -123,6 +123,9 @@ class Device(BaseModel):
     # Defaults True so a VAS old enough not to send the field is read as
     # "everything enabled" rather than hiding every camera.
     enabled: bool = True
+    # Set when the camera was retired in VAS (out of service, footage kept).
+    # Only present when the list is requested with retired=include.
+    retired_at: datetime | None = None
     location: str | None = None
     # Structured naming (VAS phase 1). VAS is the source of truth: it owns
     # these fields and derives display_name. Ruth mirrors them on sync and

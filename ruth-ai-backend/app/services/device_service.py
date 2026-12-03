@@ -90,7 +90,9 @@ class DeviceService:
         logger.info("Starting device sync from VAS")
 
         try:
-            vas_devices = await self._vas.get_devices()
+            # Retired cameras too, so retired_at is mirrored rather than the
+            # camera merely looking "missing".
+            vas_devices = await self._vas.get_devices(include_retired=True)
         except VASConnectionError as e:
             raise DeviceSyncError("Cannot connect to VAS", cause=e) from e
         except VASError as e:
@@ -152,6 +154,7 @@ class DeviceService:
                 # Durable operator policy, owned by VAS. Mirrored, never
                 # written by Ruth — see Device.enabled.
                 enabled=vas_device.enabled,
+                retired_at=vas_device.retired_at,
                 last_synced_at=now,
             )
             self._db.add(device)
@@ -170,6 +173,7 @@ class DeviceService:
             device.display_name = vas_device.display_name
             device.is_active = vas_device.is_active
             device.enabled = vas_device.enabled
+            device.retired_at = vas_device.retired_at
             device.last_synced_at = now
             logger.debug(
                 "Updated device",
@@ -367,6 +371,7 @@ class DeviceService:
         *,
         active_only: bool = True,
         include_disabled: bool = False,
+        include_retired: bool = False,
         skip: int = 0,
         limit: int = 100,
     ) -> list[Device]:
@@ -392,6 +397,8 @@ class DeviceService:
             stmt = stmt.where(Device.is_active.is_(True))
         if not include_disabled:
             stmt = stmt.where(Device.enabled.is_(True))
+        if not include_retired:
+            stmt = stmt.where(Device.retired_at.is_(None))
 
         result = await self._db.execute(stmt)
         return list(result.scalars().all())
@@ -401,6 +408,7 @@ class DeviceService:
         *,
         active_only: bool = True,
         include_disabled: bool = False,
+        include_retired: bool = False,
     ) -> int:
         """Count devices.
 
@@ -423,6 +431,8 @@ class DeviceService:
             stmt = stmt.where(Device.is_active.is_(True))
         if not include_disabled:
             stmt = stmt.where(Device.enabled.is_(True))
+        if not include_retired:
+            stmt = stmt.where(Device.retired_at.is_(None))
 
         result = await self._db.execute(stmt)
         return result.scalar_one()

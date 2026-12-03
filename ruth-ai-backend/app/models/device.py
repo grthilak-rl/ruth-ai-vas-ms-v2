@@ -133,6 +133,17 @@ class Device(Base, TimestampMixin):
         index=True,
     )
 
+    # Mirror of VAS Device.retired_at: the camera is out of service for good
+    # (footage and history kept in VAS). Stronger than enabled=False: every
+    # camera list and project camera list leaves retired cameras out unless
+    # explicitly asked (include_retired). The row stays so archived
+    # violations, events and sessions still resolve their camera.
+    retired_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        index=True,
+    )
+
     # Last time we synced device info from VAS
     last_synced_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),

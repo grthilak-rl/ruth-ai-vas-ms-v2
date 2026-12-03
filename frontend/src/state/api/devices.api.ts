@@ -41,11 +41,17 @@ const DEVICE_SYNC_PATH = '/internal/sync/devices';
  * the one every monitoring view wants.
  */
 export async function fetchDevices(
-  options: { includeDisabled?: boolean } = {}
+  options: { includeDisabled?: boolean; includeRetired?: boolean } = {}
 ): Promise<DevicesListResponse> {
-  const path = options.includeDisabled
-    ? `${DEVICES_PATH}?include_disabled=true`
-    : DEVICES_PATH;
+  const params = new URLSearchParams();
+  if (options.includeDisabled) params.set('include_disabled', 'true');
+  // Retired cameras are disabled too, so showing them implies both.
+  if (options.includeRetired) {
+    params.set('include_disabled', 'true');
+    params.set('include_retired', 'true');
+  }
+  const query = params.toString();
+  const path = query ? `${DEVICES_PATH}?${query}` : DEVICES_PATH;
   const response = await apiGet<unknown>(path);
   return assertResponse(response, isDevicesListResponse, 'DevicesListResponse');
 }

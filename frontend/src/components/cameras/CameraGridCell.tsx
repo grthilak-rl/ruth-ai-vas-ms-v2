@@ -4,6 +4,7 @@ import { AIModelSelector, type AIModel } from './AIModelSelector';
 import type { ModelProblem } from './pickerState';
 import { deviceDisplayName } from '../../state';
 import { CameraNamingEditor } from './CameraNamingEditor';
+import { CameraRemoveButton } from './CameraRemoveButton';
 import type { Device } from '../../state';
 import { cameraCoverage, formatAbsentFor } from '../../state/api/coverage';
 import { describeFeedProblem, feedProblem } from '../../state/api/cameraFeeds';
@@ -210,6 +211,7 @@ export function CameraGridCell({
           inOut={camera.in_out}
           displayName={label}
         />
+        <CameraRemoveButton camera={camera} />
         {feed ? (
           <span
             className="camera-grid-cell__detection camera-grid-cell__detection--unmonitored"

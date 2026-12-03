@@ -48,11 +48,11 @@ class FakeVAS:
         self.release = asyncio.Event()
         self.device_lists = 0
 
-    async def get_devices(self, skip=0, limit=100):
+    async def get_devices(self, skip=0, limit=100, include_retired=False):
         self.device_lists += 1
         return [SimpleNamespace(id=k, name=k.removeprefix("vas-"), enabled=v, video_state="live",
                                 is_active=v, description=None, display_name=None, location=None,
-                                manway=None, in_out=None)
+                                manway=None, in_out=None, retired_at=None)
                 for k, v in self.enabled.items()]
 
     async def set_device_enabled(self, vas_id, enabled):

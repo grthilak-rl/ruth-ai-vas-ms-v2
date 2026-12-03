@@ -579,12 +579,18 @@ class VASClient:
         self,
         skip: int = 0,
         limit: int = 100,
+        *,
+        include_retired: bool = False,
     ) -> list[Device]:
         """List all devices.
 
         Args:
             skip: Pagination offset
             limit: Max results
+            include_retired: Also return cameras retired in VAS. Only the
+                device sync wants them (to mirror retired_at); every other
+                caller (project lifecycle, reconciler, stream status) must
+                not see them, so they are never re-enabled or restarted.
 
         Returns:
             List of devices
@@ -592,10 +598,68 @@ class VASClient:
         response = await self._request(
             "GET",
             "/api/v1/devices",
-            params={"skip": skip, "limit": limit},
+            # VAS hides retired cameras by default.
+            params={
+                "skip": skip,
+                "limit": limit,
+                **({"retired": "include"} if include_retired else {}),
+            },
             authenticated=False,  # V1 API doesn't require auth
         )
         return [Device.model_validate(d) for d in response.json()]
+
+    @staticmethod
+    def _unwrap_vas_conflict(e: VASConflictError) -> VASConflictError:
+        """Recover VAS's structured 409 detail.
+
+        VAS wraps HTTPException detail as {"error": {"message": <detail>}},
+        which VASErrorResponse does not parse, so the raw body ends up in
+        ``e.message``. Pull out ``detail.error`` / ``detail.message`` so
+        callers can tell has_footage apart from other conflicts.
+        """
+        import json as _json
+
+        try:
+            detail = _json.loads(e.message)["error"]["message"]
+        except (ValueError, KeyError, TypeError):
+            return e
+        if not isinstance(detail, dict):
+            return VASConflictError(str(detail), request_id=e.request_id)
+        return VASConflictError(
+            str(detail.get("message") or e.message),
+            error_code=detail.get("error"),
+            details=detail,
+            request_id=e.request_id,
+        )
+
+    async def delete_device(self, device_id: str) -> None:
+        """Delete a device in VAS.
+
+        Raises:
+            VASConflictError: error_code "has_footage" when the camera still
+                has recordings, bookmarks or snapshots (retire it instead).
+            VASValidationError: the camera is still streaming.
+            VASNotFoundError: no such device.
+        """
+        try:
+            await self._request(
+                "DELETE",
+                f"/api/v1/devices/{device_id}",
+                authenticated=False,  # /api/v1/devices: same as update_device
+                retries=0,
+            )
+        except VASConflictError as e:
+            raise self._unwrap_vas_conflict(e) from e
+
+    async def retire_device(self, device_id: str) -> Device:
+        """Retire a device in VAS: stop, disable, hide; footage kept."""
+        response = await self._request(
+            "POST",
+            f"/api/v1/devices/{device_id}/retire",
+            authenticated=False,
+            retries=0,
+        )
+        return Device.model_validate(response.json())
 
     async def get_device(self, device_id: str) -> Device:
         """Get device by ID.

@@ -79,6 +79,7 @@ async def list_devices(
     stream_service: StreamServiceDep,
     active_only: bool = True,
     include_disabled: bool = False,
+    include_retired: bool = False,
     skip: int = 0,
     limit: int = 100,
 ) -> DeviceListResponse:
@@ -110,7 +111,10 @@ async def list_devices(
     # include_disabled variant, since they return different lists. Mutations
     # that change the response (start/stop inference, model-config update,
     # device sync) drop every variant.
-    is_cacheable_shape = active_only is True and skip == 0 and limit == 100
+    # include_retired is a rare admin view: never cached.
+    is_cacheable_shape = (
+        active_only is True and skip == 0 and limit == 100 and not include_retired
+    )
     cache_key = devices_list_cache_key(include_disabled=include_disabled)
     if is_cacheable_shape:
         cached = await cache_get_json(cache_key)
@@ -121,12 +125,14 @@ async def list_devices(
     devices = await device_service.list_devices(
         active_only=active_only,
         include_disabled=include_disabled,
+        include_retired=include_retired,
         skip=skip,
         limit=limit,
     )
     total = await device_service.count_devices(
         active_only=active_only,
         include_disabled=include_disabled,
+        include_retired=include_retired,
     )
 
     logger.info(
@@ -154,6 +160,7 @@ async def list_devices(
                 in_out=d.in_out,
                 is_active=d.is_active,
                 enabled=d.enabled,
+                retired_at=d.retired_at,
                 streaming=DeviceStreaming(
                     # VAS video status
                     video_live=stream_status.get("video_live", False),

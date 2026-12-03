@@ -44,11 +44,14 @@ import type {
  * cameras an operator retired in VAS. Only the Cameras page passes true,
  * and only when its toggle is on.
  */
-export function useDevicesQuery(options: { includeDisabled?: boolean } = {}) {
+export function useDevicesQuery(
+  options: { includeDisabled?: boolean; includeRetired?: boolean } = {}
+) {
   const includeDisabled = options.includeDisabled ?? false;
+  const includeRetired = options.includeRetired ?? false;
   return useQuery({
-    queryKey: queryKeys.devices.list(includeDisabled),
-    queryFn: () => fetchDevices({ includeDisabled }),
+    queryKey: queryKeys.devices.list(includeDisabled, includeRetired),
+    queryFn: () => fetchDevices({ includeDisabled, includeRetired }),
     refetchInterval: POLLING_INTERVALS.DEVICES,
     // Reuse cached response within half-interval so quick page hops
     // don't re-fire the (expensive) /api/v1/devices fanout.

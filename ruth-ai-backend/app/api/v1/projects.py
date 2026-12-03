@@ -14,7 +14,7 @@ from sqlalchemy import select, union
 from app.core.project_scope import ALL_PROJECTS, find_project
 from app.deps import DBSession
 from app.models import Device, ProjectCamera, StreamSession, Violation
-from app.models.project import CURRENT_PROJECT_STATES
+from app.models.project import CURRENT_PROJECT_STATES, shows_retired_cameras
 from app.schemas.project import ProjectBrief, ProjectBriefList, ProjectCameraInfo
 
 router = APIRouter(prefix="/projects", tags=["Projects"])
@@ -58,9 +58,14 @@ async def project_cameras(ref: str, db: DBSession) -> list[ProjectCameraInfo]:
         select(Violation.device_id).where(Violation.project_id == project.id).distinct(),
         select(StreamSession.device_id).where(StreamSession.project_id == project.id).distinct(),
     ).subquery()
+    stmt = select(Device).where(Device.id.in_(select(ids.c[0])))
+    if not shows_retired_cameras(project):
+        # Current project: a retired camera is out of service. Past projects
+        # keep listing it (see shows_retired_cameras).
+        stmt = stmt.where(Device.retired_at.is_(None))
     devices = (
         await db.execute(
-            select(Device).where(Device.id.in_(select(ids.c[0]))).order_by(Device.name),
+            stmt.order_by(Device.name),
             execution_options={ALL_PROJECTS: True},
         )
     ).scalars().all()

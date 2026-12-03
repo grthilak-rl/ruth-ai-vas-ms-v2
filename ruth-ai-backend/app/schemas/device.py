@@ -113,6 +113,14 @@ class Device(BaseModel):
             "GET /devices?include_disabled=true returns them."
         ),
     )
+    retired_at: datetime | None = Field(
+        None,
+        description=(
+            "Set when the camera was retired in VAS (out of service for good, "
+            "footage and history kept). Lists leave these out unless "
+            "include_retired=true."
+        ),
+    )
     streaming: DeviceStreaming = Field(..., description="Streaming and inference status")
 
     model_config = {"from_attributes": True}

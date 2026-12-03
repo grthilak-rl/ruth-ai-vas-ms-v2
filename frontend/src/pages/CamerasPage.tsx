@@ -32,9 +32,13 @@ export function CamerasPage() {
   // an operator who needs to see a decommissioned unit does not have to
   // re-tick it on every visit.
   const [showDisabled, setShowDisabled] = useState(getShowDisabledCameras);
+  // Retired cameras (out of service for good, footage kept) are hidden even
+  // with "Show disabled" on. Not persisted: looking at them is occasional.
+  const [showRetired, setShowRetired] = useState(false);
 
   const { data: devicesData, isLoading, isError, refetch } = useDevicesQuery({
     includeDisabled: showDisabled,
+    includeRetired: showRetired,
   });
 
   const handleShowDisabledChange = useCallback((show: boolean) => {
@@ -51,6 +55,8 @@ export function CamerasPage() {
         onRetry={() => refetch()}
         showDisabled={showDisabled}
         onShowDisabledChange={handleShowDisabledChange}
+        showRetired={showRetired}
+        onShowRetiredChange={setShowRetired}
       />
     </div>
   );

@@ -233,3 +233,32 @@
   font-size: 0.7rem;
   font-weight: 600;
 }
+
+/* Camera retired in VAS (only listed with "Show retired cameras"). */
+.camera-grid-cell__detection--retired {
+  color: #fff;
+  background-color: #6b7280;
+  font-weight: 600;
+}
+
+/* Admin-only Delete camera (offers Retire when footage exists). */
+.camera-grid-cell__remove {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 0.8125rem;
+  line-height: 1;
+  padding: 0.125rem 0.25rem;
+  border-radius: 0.25rem;
+  flex-shrink: 0;
+  opacity: 0.6;
+}
+
+.camera-grid-cell__remove:hover:not(:disabled) {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.camera-grid-cell__remove:disabled {
+  cursor: wait;
+}
