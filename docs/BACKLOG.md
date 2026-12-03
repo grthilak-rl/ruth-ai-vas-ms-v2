@@ -5,6 +5,68 @@ investigation. Newest first.
 
 ---
 
+## BL-41 · No manual IP when the server moves to a new site (live-view address)
+
+**Status:** backlog, after the BPCL project is running · **Raised:** 2026-12-04
+
+Live view is the only thing that depends on the server's IP: mediasoup
+tells browsers to send/receive WebRTC at `MEDIASOUP_ANNOUNCED_IP` (set from
+`HOST_IP` in `vas-ruthai-deploy/.env`), one value fixed at container start.
+At BPCL it was stale, then mistyped; both times live view failed silently.
+Everything else is already same-origin, relative or localhost (nginx
+`server_name _`, CORS `*`, Ruth→VAS via `host.docker.internal`, no server
+address in either DB).
+
+**Done 2026-12-04 (maintenance window):** mediasoup `/health` reports
+`announced_ip` (503 when unset, no more hardcoded `10.30.250.99` fallback);
+VAS backend compares it with the host's addresses and raises a Ruth Stream
+bell alert (`live_view_address_mismatch` / `_missing` / `live_view_server_down`),
+see `vas-ms-v2/backend/app/services/live_view_address_probe.py`.
+
+**Option A (zero-config, preferred).** Both live-view paths go through the
+VAS backend (Ruth AI: `POST /v2/streams/{id}/consume`; Ruth Stream: the
+`/ws/mediasoup` proxy), and both nginx configs pass the browser's `Host`.
+The backend chooses the announced address per viewer connection and passes
+it to mediasoup in the `createWebRtcTransport` payload (mediasoup builds a
+transport with that `announcedIp`; it already supports per-transport
+`listenIps`). Precedence:
+
+1. `MEDIASOUP_ANNOUNCED_IP` / `HOST_IP` if set (hard override).
+2. The Option B setting, if set.
+3. The browser's `Host` (port stripped; a hostname is resolved on the server).
+4. Auto-detect: source address of the default route, ignoring Docker bridges.
+
+Failure modes: several NICs work (each viewer gets the address it came in
+on); NAT/port-forward works if UDP+TCP 30000–39999 are forwarded; hostname
+access works unless DNS is split (then use the override); `localhost` on the
+server gives 127.0.0.1, fine for that browser; a forged `Host` only affects
+the forger's own connection. Size: ~10 lines in `server.js`, ~60-line
+address module + ~15 lines in the two signaling paths in VAS backend, tests;
+`HOST_IP` becomes optional in the combined compose (standalone unchanged).
+
+Rollout:
+- Deploy with `HOST_IP` still set (env wins, no behaviour change); log the
+  address that *would* be chosen per viewer; compare in both UIs.
+- When the logs match, blank `HOST_IP` in a quiet window.
+- Rollback at any step: set `HOST_IP` again, recreate mediasoup + vas-backend.
+- Extend the bell check to list the chosen address per viewer, and add the
+  same line to Ruth AI's System Health card.
+
+**Option B (override, only if a site needs it, e.g. NAT with split DNS).**
+"Server address" in Ruth Settings → System, written through to a VAS
+settings row (same write-through pattern as camera enable/retire), read by
+the VAS backend per new viewer connection: no restart, no Docker access.
+Precedence #2 above.
+
+**Also stale (cleanup, harmless):** VAS `middleware/auth.py` CORS origins
+(`10.30.250.245`); `MEDIASOUP_URL` code defaults (`10.30.250.245`, overridden
+in compose); `VITE_VAS_WEBRTC_URL`/`VITE_API_BASE_URL` defaults in
+`vas-ruthai-deploy/docker-compose.yml`; `MEDIASOUP_RTC_MIN/MAX_PORT`
+(20000–20999) in compose, `.env.example` and `DEPLOYMENT.md`, which
+mediasoup never reads: the real WebRTC range is 30000–39999 (`server.js`).
+
+---
+
 ## BL-40 · Flaky test: multi_model g2 (steady-state tick gap), now failing most runs
 
 **Status:** backlog · **Raised:** 2026-12-03 (camera Retire release tests)
