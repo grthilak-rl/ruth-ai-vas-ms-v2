@@ -196,7 +196,7 @@ class MockVASClient:
         if method in self._should_fail:
             raise self._should_fail[method]
 
-    async def get_devices(self) -> list[VASDevice]:
+    async def get_devices(self, include_retired: bool = False) -> list[VASDevice]:
         """Get all devices."""
         self._check_failure("get_devices")
         return self._devices

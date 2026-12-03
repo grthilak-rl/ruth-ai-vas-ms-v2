@@ -20,6 +20,7 @@ from fastapi.responses import Response
 from app.core.logging import get_logger
 from app.deps import DBSession, ProjectScopeDep
 from app.models import Device, StreamSession, StreamState, Violation, ViolationStatus
+from app.models.project import shows_retired_cameras
 from app.services.product_branding import file_slug
 from app.services.product_branding import get_active as get_active_brand
 from app.services.coverage import has_membership, member_device_ids, monitored_hours, per_camera_hour
@@ -56,12 +57,17 @@ async def _member_devices(db, scope, start: datetime, end: datetime) -> list[Dev
     """
     ids = await member_device_ids(db, scope.project_id, start, end)
     if ids:
-        return list(
-            (await db.execute(select(Device).where(Device.id.in_(ids)).order_by(Device.name))).scalars().all()
-        )
+        stmt = select(Device).where(Device.id.in_(ids))
+        if not shows_retired_cameras(scope.project):
+            # Current project: retired cameras are out of service. Past
+            # projects keep them (see shows_retired_cameras).
+            stmt = stmt.where(Device.retired_at.is_(None))
+        return list((await db.execute(stmt.order_by(Device.name))).scalars().all())
     if scope.is_current and not await has_membership(db, scope.project_id):
         return list((await db.execute(
-            select(Device).where(Device.is_active.is_(True), Device.enabled.is_(True)).order_by(Device.name)
+            select(Device)
+            .where(Device.is_active.is_(True), Device.enabled.is_(True), Device.retired_at.is_(None))
+            .order_by(Device.name)
         )).scalars().all())
     return []
 

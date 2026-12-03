@@ -481,6 +481,10 @@ async def _members_view(db, members: dict) -> list:
     out = []
     for key, row in members.items():
         d = devices.get(key)
+        # This view is the CURRENT project's cameras: a retired camera is out
+        # of service and not offered here (past projects keep it elsewhere).
+        if d is not None and d.retired_at is not None:
+            continue
         out.append(ProjectMember(
             device_id=row.device_id,
             vas_device_id=d.vas_device_id if d else None,

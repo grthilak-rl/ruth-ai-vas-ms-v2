@@ -72,9 +72,12 @@ export function AlertsPage() {
   }, [search]);
 
   // Fetch devices for camera filter dropdown. In a past project: that
-  // project's cameras, including the ones disabled since it ended.
+  // project's cameras, including the ones disabled or retired since it
+  // ended (the project-cameras list below decides which; the server keeps
+  // retired cameras only for ended/archived projects).
   const { data: devicesData, isLoading: devicesLoading } = useDevicesQuery({
     includeDisabled: viewedSlug !== null,
+    includeRetired: viewedSlug !== null,
   });
   const projectCameras = useQuery({
     queryKey: projectQueryKeys.cameras(viewedSlug ?? ''),

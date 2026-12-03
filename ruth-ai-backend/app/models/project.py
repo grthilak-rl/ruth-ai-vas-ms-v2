@@ -72,6 +72,17 @@ CURRENT_PROJECT_STATES = (
 #: Past projects: viewable, never current again.
 PAST_PROJECT_STATES = (PROJECT_STATE_ENDED, PROJECT_STATE_ARCHIVED)
 
+
+def shows_retired_cameras(project: "Project | None") -> bool:
+    """Do this project's camera lists include cameras retired in VAS?
+
+    Past (ended / archived) projects: yes. Their camera filters and
+    analytics describe what happened, and a camera retired after the project
+    ended was still part of it. The current project and live pages: no, a
+    retired camera is out of service.
+    """
+    return project is not None and project.state in PAST_PROJECT_STATES
+
 #: Advisory lock key for "start new project". Two concurrent starts must not
 #: interleave: the second waits, then fails because a current project now
 #: exists. Arbitrary but fixed — never reuse it.

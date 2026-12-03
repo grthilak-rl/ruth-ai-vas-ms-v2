@@ -209,7 +209,7 @@ class MockVASClient:
         """Mock authentication."""
         self._check_failure("authenticate")
 
-    async def get_devices(self) -> list[VASDevice]:
+    async def get_devices(self, include_retired: bool = False) -> list[VASDevice]:
         """Get all devices."""
         self._check_failure("get_devices")
         return self._devices
