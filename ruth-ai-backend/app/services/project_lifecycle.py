@@ -418,6 +418,26 @@ async def close_memberships(db: AsyncSession, project_id: uuid.UUID, at: datetim
     )
 
 
+async def close_device_memberships(db: AsyncSession, device_id: uuid.UUID, at: datetime) -> None:
+    """A retired (or deleted) camera leaves every project it is still in, at ``at``.
+
+    Analytics count a camera for the period it was a member, so ending the
+    membership when the camera goes out of service keeps its earlier hours
+    and violations and stops it counting as a camera afterwards. Clamped to
+    joined_at so the interval check holds even for a camera retired before
+    a recorded join.
+    """
+    from sqlalchemy import func
+
+    from app.models.project import ProjectCamera
+
+    await db.execute(
+        update(ProjectCamera)
+        .where(ProjectCamera.device_id == device_id, ProjectCamera.left_at.is_(None))
+        .values(left_at=func.greatest(ProjectCamera.joined_at, at))
+    )
+
+
 def check_allowed(action: str, state: str | None, *, project_name: str | None = None,
                   confirm_name: str | None = None) -> None:
     """Which transitions are allowed from which state. Raises LifecycleError."""

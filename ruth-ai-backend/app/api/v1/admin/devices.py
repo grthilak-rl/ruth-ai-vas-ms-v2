@@ -21,7 +21,7 @@ from fastapi import APIRouter, HTTPException, status
 from app.core.admin_auth import AdminUser
 from app.core.cache import DEVICES_LIST_CACHE_KEYS, cache_delete
 from app.core.logging import get_logger
-from app.deps import DeviceServiceDep, VASClientDep
+from app.deps import DBSession, DeviceServiceDep, VASClientDep
 from app.integrations.vas import (
     VASConflictError,
     VASError,
@@ -53,8 +53,14 @@ def _vas_unavailable(e: VASError) -> HTTPException:
     )
 
 
-def _mark_retired(device: Device, retired_at: datetime | None) -> None:
-    device.retired_at = retired_at or datetime.now(timezone.utc)
+async def _mark_retired(db, device: Device, retired_at: datetime | None) -> None:
+    from app.services.project_lifecycle import close_device_memberships
+
+    at = retired_at or datetime.now(timezone.utc)
+    if device.retired_at is None:
+        # Leaves its projects now; analytics keep the time it was in.
+        await close_device_memberships(db, device.id, at)
+    device.retired_at = at
     device.enabled = False
     device.is_active = False
 
@@ -72,6 +78,7 @@ def _mark_retired(device: Device, retired_at: datetime | None) -> None:
 async def delete_device(
     device_id: UUID,
     admin: AdminUser,
+    db: DBSession,
     device_service: DeviceServiceDep,
     vas_client: VASClientDep,
 ) -> None:
@@ -95,7 +102,7 @@ async def delete_device(
     except VASError as e:
         raise _vas_unavailable(e) from e
 
-    _mark_retired(device, None)
+    await _mark_retired(db, device, None)
     await cache_delete(*DEVICES_LIST_CACHE_KEYS)
     logger.info(
         "Camera deleted in VAS",
@@ -117,6 +124,7 @@ async def delete_device(
 async def retire_device(
     device_id: UUID,
     admin: AdminUser,
+    db: DBSession,
     device_service: DeviceServiceDep,
     vas_client: VASClientDep,
 ) -> dict:
@@ -131,7 +139,7 @@ async def retire_device(
     except VASError as e:
         raise _vas_unavailable(e) from e
 
-    _mark_retired(device, vas_device.retired_at)
+    await _mark_retired(db, device, vas_device.retired_at)
     await cache_delete(*DEVICES_LIST_CACHE_KEYS)
     logger.info(
         "Camera retired in VAS",

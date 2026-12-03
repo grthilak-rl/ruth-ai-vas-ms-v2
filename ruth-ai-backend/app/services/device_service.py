@@ -173,6 +173,11 @@ class DeviceService:
             device.display_name = vas_device.display_name
             device.is_active = vas_device.is_active
             device.enabled = vas_device.enabled
+            if device.retired_at is None and vas_device.retired_at is not None:
+                # Retired in VAS since the last sync: it leaves its projects.
+                from app.services.project_lifecycle import close_device_memberships
+
+                await close_device_memberships(self._db, device.id, vas_device.retired_at)
             device.retired_at = vas_device.retired_at
             device.last_synced_at = now
             logger.debug(

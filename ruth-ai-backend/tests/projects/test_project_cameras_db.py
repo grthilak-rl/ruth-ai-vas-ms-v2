@@ -397,6 +397,55 @@ async def test_analytics_api_uses_members_and_camera_hours(factory, history, mon
     assert whole["summary"]["violations_per_camera_hour"] == 0.5
 
 
+async def test_camera_retired_mid_project_keeps_its_earlier_hours(factory, history, monkeypatch) -> None:
+    """A retired on day 6 (seen by the device sync): it leaves the project then,
+    and analytics still count its 10 h and 5 violations for the time it was in."""
+    from httpx import ASGITransport, AsyncClient
+
+    import app.deps.db as deps_db
+    from app.core import database
+    from app.integrations.vas.models import Device as VASDevice
+    from app.main import create_application
+    from app.services.device_service import DeviceService
+
+    t0 = history.t0
+    retired_at = t0 + timedelta(days=6)
+    async with factory() as db:
+        svc = DeviceService(vas_client=None, db=db)
+        await svc._sync_single_device(VASDevice(id="vas-A", name="A", enabled=False, retired_at=retired_at))
+        await db.commit()
+        row = (await db.execute(select(ProjectCamera).where(
+            ProjectCamera.device_id == history.cams["A"]))).scalar_one()
+        assert row.left_at == retired_at
+
+    async def sessions():
+        async with factory() as s:
+            yield s
+
+    monkeypatch.setattr(deps_db, "get_db_session", sessions)
+    monkeypatch.setattr(database, "get_session_factory", lambda: factory)
+    whole_params = {"from": t0.isoformat(), "to": (t0 + timedelta(days=10)).isoformat()}
+    late_params = {"from": (t0 + timedelta(days=7)).isoformat(), "to": (t0 + timedelta(days=10)).isoformat()}
+    async with AsyncClient(transport=ASGITransport(app=create_application()), base_url="http://t") as c:
+        whole = (await c.get("/api/v1/analytics/devices/status", params=whole_params)).json()
+        summary = (await c.get("/api/v1/analytics/summary", params=whole_params)).json()
+        late = (await c.get("/api/v1/analytics/devices/status", params=late_params)).json()
+        current_cams = (await c.get("/api/v1/projects/site/cameras")).json()
+
+    # Whole period: A still counted, with its earlier hours and violations.
+    assert {d["camera_name"]: (d["violations_total"], d["monitored_hours"]) for d in whole["devices"]} == {
+        "A": (5, 10.0), "B": (2, 4.0), "C": (3, 6.0)}
+    assert whole["summary"]["total_cameras"] == 3
+    assert whole["summary"]["monitored_camera_hours"] == 20.0
+    assert summary["totals"]["cameras_total"] == 3
+    assert summary["totals"]["violations_total"] == 10
+    # After it retired it is no longer a member, so it no longer counts.
+    assert {d["camera_name"] for d in late["devices"]} == {"C"}
+    # The current project's camera filter does not offer it.
+    assert "A" not in {c["name"] for c in current_cams}
+
+
+
 async def test_report_rate_per_monitored_camera_hour(factory, history) -> None:
     from app.services.report.data import load_report
     from app.services.report.insights import fmt_per_hour

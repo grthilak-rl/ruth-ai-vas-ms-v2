@@ -14,6 +14,7 @@ from app.integrations.vas.client import VASClient
 
 ADMIN = SimpleNamespace(username="admin", role="admin", expires_at=None)
 RETIRED_AT = datetime(2026, 12, 3, 16, 50, tzinfo=timezone.utc)
+DB = SimpleNamespace(execute=AsyncMock())  # receives the membership-close UPDATE
 
 
 def _deps():
@@ -39,7 +40,7 @@ def _footage_409():
 async def test_delete_ok_hides_ruth_mirror():
     dev, service, vas = _deps()
     with patch.object(admin_devices, "cache_delete", AsyncMock()) as cache:
-        await admin_devices.delete_device(dev.id, ADMIN, service, vas)
+        await admin_devices.delete_device(dev.id, ADMIN, DB, service, vas)
     vas.delete_device.assert_awaited_once_with("vas-1")
     assert dev.retired_at is not None and dev.enabled is False and dev.is_active is False
     cache.assert_awaited_once()
@@ -50,7 +51,7 @@ async def test_delete_with_footage_is_409_can_retire_and_changes_nothing():
     vas.delete_device.side_effect = _footage_409()
     with patch.object(admin_devices, "cache_delete", AsyncMock()):
         with pytest.raises(HTTPException) as e:
-            await admin_devices.delete_device(dev.id, ADMIN, service, vas)
+            await admin_devices.delete_device(dev.id, ADMIN, DB, service, vas)
     assert e.value.status_code == 409
     assert e.value.detail["error"] == "has_footage"
     assert e.value.detail["can_retire"] is True
@@ -63,7 +64,7 @@ async def test_delete_while_streaming_is_409_stream_active():
     vas.delete_device.side_effect = VASValidationError("Cannot delete device while stream is active")
     with patch.object(admin_devices, "cache_delete", AsyncMock()):
         with pytest.raises(HTTPException) as e:
-            await admin_devices.delete_device(dev.id, ADMIN, service, vas)
+            await admin_devices.delete_device(dev.id, ADMIN, DB, service, vas)
     assert e.value.status_code == 409 and e.value.detail["error"] == "stream_active"
     assert "can_retire" not in e.value.detail
 
@@ -72,15 +73,38 @@ async def test_delete_already_gone_in_vas_still_hides_mirror():
     dev, service, vas = _deps()
     vas.delete_device.side_effect = VASNotFoundError(resource_type="Resource")
     with patch.object(admin_devices, "cache_delete", AsyncMock()):
-        await admin_devices.delete_device(dev.id, ADMIN, service, vas)
+        await admin_devices.delete_device(dev.id, ADMIN, DB, service, vas)
     assert dev.retired_at is not None
+
+
+async def test_retire_and_delete_end_project_memberships():
+    for call in ("retire", "delete"):
+        dev, service, vas = _deps()
+        vas.retire_device.return_value = SimpleNamespace(retired_at=RETIRED_AT)
+        with patch.object(admin_devices, "cache_delete", AsyncMock()), \
+             patch("app.services.project_lifecycle.close_device_memberships", AsyncMock()) as close:
+            fn = admin_devices.retire_device if call == "retire" else admin_devices.delete_device
+            await fn(dev.id, ADMIN, DB, service, vas)
+        close.assert_awaited_once()
+        assert close.await_args.args[1] == dev.id
+
+
+async def test_sync_ends_memberships_only_when_newly_retired():
+    from app.integrations.vas.models import Device as VASDevice
+
+    for before, expect in ((None, 1), (RETIRED_AT, 0)):
+        existing = SimpleNamespace(id=uuid4(), retired_at=before)
+        svc, _ = _service_with_capture(result=existing)
+        with patch("app.services.project_lifecycle.close_device_memberships", AsyncMock()) as close:
+            await svc._sync_single_device(VASDevice(id="v", name="X", enabled=False, retired_at=RETIRED_AT))
+        assert close.await_count == expect
 
 
 async def test_retire_mirrors_vas_timestamp():
     dev, service, vas = _deps()
     vas.retire_device.return_value = SimpleNamespace(retired_at=RETIRED_AT)
     with patch.object(admin_devices, "cache_delete", AsyncMock()):
-        resp = await admin_devices.retire_device(dev.id, ADMIN, service, vas)
+        resp = await admin_devices.retire_device(dev.id, ADMIN, DB, service, vas)
     vas.retire_device.assert_awaited_once_with("vas-1")
     assert dev.retired_at == RETIRED_AT and dev.enabled is False
     assert resp["retired_at"] == RETIRED_AT.isoformat()
@@ -218,16 +242,17 @@ async def test_project_cameras_hide_retired_only_in_current_project(state, hides
     assert ("devices.retired_at IS NULL" in _sql(captured[-1])) is hides
 
 
-@pytest.mark.parametrize("state, hides", [("active", True), ("ended", False), ("archived", False)])
-async def test_analytics_members_hide_retired_only_in_current_project(state, hides):
+@pytest.mark.parametrize("state", ["active", "stopped", "ended", "archived"])
+async def test_analytics_members_never_drop_retired_cameras(state):
+    """Analytics count a camera for its membership period, retired or not."""
     from app.api.v1 import analytics
 
     db, captured = _capturing_db()
     scope = SimpleNamespace(project=SimpleNamespace(id=uuid4(), state=state), project_id=uuid4(),
-                            is_current=state == "active")
+                            is_current=state in ("active", "stopped"))
     with patch.object(analytics, "member_device_ids", AsyncMock(return_value={uuid4()})):
         await analytics._member_devices(db, scope, RETIRED_AT, RETIRED_AT)
-    assert ("devices.retired_at IS NULL" in _sql(captured[-1])) is hides
+    assert "retired_at IS NULL" not in _sql(captured[-1])
 
 
 async def test_current_project_member_view_hides_retired():
