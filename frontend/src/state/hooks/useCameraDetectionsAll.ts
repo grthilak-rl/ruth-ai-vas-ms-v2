@@ -30,6 +30,8 @@ export function useCameraDetectionsAll(
 
   return {
     detections: query.data ?? [],
+    /** When the current data arrived (ms since epoch; 0 before the first). */
+    dataUpdatedAt: query.dataUpdatedAt,
     isLoading: query.isLoading,
     error: query.error,
   };

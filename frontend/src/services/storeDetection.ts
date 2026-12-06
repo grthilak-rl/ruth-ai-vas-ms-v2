@@ -30,6 +30,8 @@ export function storeOverlayFromResult(
     frameWidth: width,
     frameHeight: height,
     objects: result.objects as StoreObject[],
+    count: typeof result.count === 'number' ? result.count : null,
+    ageMs: 0, // computed in the browser just now
   };
 }
 

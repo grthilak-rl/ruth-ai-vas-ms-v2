@@ -8,6 +8,7 @@ import { drawTankDetections } from '../../services/tankDetection';
 import { drawChaneTankMonitor } from '../../services/chaneTankMonitor';
 import { overlayStylesFor } from '../../services/overlayStyle';
 import { drawStoreDetections, storeOverlaysFrom } from '../../services/storeOverlay';
+import { StoreCountBadges } from './StoreCountBadges';
 import { estimateRadiusFromClick } from '../../services/roiRayCast';
 import { useCameraDetectionsAll } from '../../state/hooks/useCameraDetectionsAll';
 import { fanOutDetections } from './detectionFanOut';
@@ -121,7 +122,7 @@ export function LiveVideoPlayer({
   //
   // The hook is keyed by device, so several tiles showing one camera share a
   // single poll.
-  const { detections } = useCameraDetectionsAll(deviceId, isDetectionActive);
+  const { detections, dataUpdatedAt } = useCameraDetectionsAll(deviceId, isDetectionActive);
 
   // Fan every model's result out to the per-model shapes the draw effect
   // below expects (see detectionFanOut.ts). One model fills exactly the slot
@@ -709,6 +710,12 @@ export function LiveVideoPlayer({
               <span className="live-video-player__play-text">Play Live Video</span>
             </button>
           </div>
+        )}
+
+        {/* Live count from count-only store models (people_count). Shown
+            in chromeless views too: it is data, not player chrome. */}
+        {playerState === 'playing' && isDetectionActive && (
+          <StoreCountBadges overlays={storeOverlays} receivedAt={dataUpdatedAt} />
         )}
 
         {/* Live indicator */}

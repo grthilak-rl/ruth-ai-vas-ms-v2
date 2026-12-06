@@ -58,6 +58,34 @@
   z-index: 20;
 }
 
+/* Live count (count-only store models), top-right: the live badge is top-left. */
+.live-video-player__count-badges {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.live-video-player__count-badge {
+  padding: 4px 10px;
+  font-size: 0.875rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  background-color: rgba(3, 105, 161, 0.85); /* the store-object blue, darker for contrast */
+  border-radius: 4px;
+  line-height: 1.2;
+}
+
+.live-video-player__count-badge--stale {
+  background-color: rgba(55, 65, 81, 0.85);
+}
+
 .live-video-player__live-dot {
   width: 6px;
   height: 6px;
