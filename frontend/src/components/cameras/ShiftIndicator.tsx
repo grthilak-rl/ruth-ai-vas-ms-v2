@@ -88,7 +88,7 @@ export function ShiftIndicator() {
       className="shift-indicator"
       title={
         isContinuous
-          ? 'No shifts configured — counting violations for the current day'
+          ? 'No shifts configured — counting violation detections for the current day'
           : `Shift times are ${shift.timezone}`
       }
     >

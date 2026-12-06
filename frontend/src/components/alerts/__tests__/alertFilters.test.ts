@@ -321,7 +321,7 @@ describe('what the status filter hides', () => {
     expect(hiddenByStatus(['open'], counts)).toEqual({
       count: 1268,
       statuses: ['reviewed', 'dismissed'],
-      text: 'more in this period were reviewed or dismissed',
+      text: 'more detections in this period were reviewed or dismissed',
     });
   });
 
@@ -333,7 +333,7 @@ describe('what the status filter hides', () => {
   });
 
   it('says "still open" when open ones are hidden', () => {
-    expect(hiddenByStatus(['dismissed'], counts).text).toBe('more in this period are still open or reviewed');
-    expect(hiddenByStatus(['open', 'reviewed'], counts).text).toBe('more in this period were dismissed');
+    expect(hiddenByStatus(['dismissed'], counts).text).toBe('more detections in this period are still open or reviewed');
+    expect(hiddenByStatus(['open', 'reviewed'], counts).text).toBe('more detections in this period were dismissed');
   });
 });

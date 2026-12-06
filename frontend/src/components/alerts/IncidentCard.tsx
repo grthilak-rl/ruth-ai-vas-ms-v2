@@ -108,7 +108,7 @@ export function IncidentCard({
   return (
     <article
       className={`incident-card incident-card--${severity}${selected ? ' incident-card--selected' : ''}`}
-      aria-label={`${typeLabel} on ${headline}, ${incident.count} violation${incident.count === 1 ? '' : 's'}`}
+      aria-label={`${typeLabel} on ${headline}, ${incident.count} detection${incident.count === 1 ? '' : 's'}`}
     >
       <div className="incident-card__main">
         {onToggleSelect && (
@@ -123,7 +123,7 @@ export function IncidentCard({
             )}
           </div>
         )}
-        <Link to={`/alerts/${latest.id}`} className="incident-card__thumb" aria-label="Open the latest violation">
+        <Link to={`/alerts/${latest.id}`} className="incident-card__thumb" aria-label="Open the latest detection">
           <Thumbnail violation={latest} alt={`${typeLabel} on ${headline}`} />
         </Link>
 
@@ -147,7 +147,7 @@ export function IncidentCard({
 
           <div className="incident-card__meta">
             <span className="incident-card__count">
-              {incident.count} violation{incident.count === 1 ? '' : 's'}
+              {incident.count} detection{incident.count === 1 ? '' : 's'}
               {openCount > 0 && openCount < incident.count && ` · ${openCount} open`}
             </span>
             <span>{formatIncidentSpan(incident.first_at, incident.last_at)}</span>
@@ -175,7 +175,7 @@ export function IncidentCard({
                   onClick={() => onGroupAction(incident, 'review')}
                   disabled={isPending}
                 >
-                  {openCount > 1 ? `Mark ${openCount} reviewed` : 'Mark reviewed'}
+                  {openCount > 1 ? `Mark ${openCount} detections reviewed` : 'Mark reviewed'}
                 </button>
                 <button
                   type="button"
@@ -183,7 +183,7 @@ export function IncidentCard({
                   onClick={() => onGroupAction(incident, 'dismiss')}
                   disabled={isPending}
                 >
-                  {openCount > 1 ? `Dismiss ${openCount}` : 'Dismiss'}
+                  {openCount > 1 ? `Dismiss ${openCount} detections` : 'Dismiss'}
                 </button>
               </>
             )}
@@ -194,7 +194,7 @@ export function IncidentCard({
                 onClick={() => onToggleExpand(incident)}
                 aria-expanded={expanded}
               >
-                {expanded ? 'Hide violations ▴' : `Show all ${incident.count} ▾`}
+                {expanded ? 'Hide detections ▴' : `Show all ${incident.count} detections ▾`}
               </button>
             )}
           </div>
@@ -238,9 +238,9 @@ function IncidentMembers({ incident, statuses, onMemberAction }: IncidentMembers
     limit: 500,
   });
 
-  if (isLoading) return <div className="incident-members incident-members--loading">Loading violations…</div>;
+  if (isLoading) return <div className="incident-members incident-members--loading">Loading detections…</div>;
   if (isError || !data) {
-    return <div className="incident-members incident-members--error">Couldn't load the violations.</div>;
+    return <div className="incident-members incident-members--error">Couldn't load the detections.</div>;
   }
 
   const members = [...data.items].sort(
@@ -248,7 +248,7 @@ function IncidentMembers({ incident, statuses, onMemberAction }: IncidentMembers
   );
 
   return (
-    <ul className="incident-members" aria-label="Violations in this incident">
+    <ul className="incident-members" aria-label="Detections in this violation">
       {members.map((violation) => {
         const isOpen = violation.status === 'open';
         const hasClip = violation.evidence?.bookmark_status === 'ready';

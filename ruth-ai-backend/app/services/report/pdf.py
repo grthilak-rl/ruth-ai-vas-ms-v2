@@ -458,7 +458,7 @@ class AreaCard(Flowable):
         share = a.incidents / r.current.incidents if r.current.incidents else 0
         c.setFont(FONT, 7.2)
         c.setFillColor(MUTED)
-        c.drawRightString(w - pad, h - 36, f"incidents · {fmt_pct(share)} of all")
+        c.drawRightString(w - pad, h - 36, f"violations · {fmt_pct(share)} of all")
         _draw_delta(c, pad, h - 36, r.change(a.incidents, a.baseline_incidents), _vs(r),
                     "No previous data" if not r.has_comparison else "New in this period")
 
@@ -509,7 +509,7 @@ def _tiles(r: ReportData) -> list[dict]:
     rolled = r.rollout_types
     tiles = [
         {
-            "label": "Incidents",
+            "label": "Violations",
             "value": fmt_int(total),
             "context": (
                 f"{DAILY_BASELINE_DAYS}-day average: {fmt_rate(r.prev_incidents_per_day)} a {r.unit}"
@@ -525,7 +525,7 @@ def _tiles(r: ReportData) -> list[dict]:
         tiles.append({
             "label": "Top area",
             "value": area,
-            "context": f"{fmt_int(n)} incidents · {fmt_pct(n / total)} of all",
+            "context": f"{fmt_int(n)} violations · {fmt_pct(n / total)} of all",
             "change": r.change(n, r.prev.by_area.get(area, 0)),
             "change_note": vs,
         })
@@ -534,7 +534,7 @@ def _tiles(r: ReportData) -> list[dict]:
         tiles.append({
             "label": "Top issue",
             "value": label,
-            "context": f"{fmt_int(n)} incidents · {fmt_pct(n / total)} of all",
+            "context": f"{fmt_int(n)} violations · {fmt_pct(n / total)} of all",
             "change": r.change(n, r.prev.by_type.get(label, 0)),
             "change_note": vs + (" *" if label in rolled else ""),
         })
@@ -544,7 +544,7 @@ def _tiles(r: ReportData) -> list[dict]:
         tiles.append({
             "label": "Highest-rate shift",
             "value": s.name,
-            "context": f"{s.hours_label} · {fmt_rate(s.per_hour)} incidents/hour",
+            "context": f"{s.hours_label} · {fmt_rate(s.per_hour)} violations/hour",
             "change": r.change(s.incidents, r.prev.by_shift.get(s.name, 0)),
             "change_note": vs,
         })
@@ -556,19 +556,30 @@ def _tiles(r: ReportData) -> list[dict]:
     return tiles
 
 
+#: Reports used to call violations "incidents". Until this date the counting
+#: note says so, so readers comparing with older reports are not misled.
+#: None: no note. Set by the rename (6 Dec 2026).
+RENAME_NOTE_UNTIL: date | None = date(2027, 1, 7)  # one month from the 6 Dec 2026 deploy
+
+
 def _counting_note(r: ReportData) -> str:
     text = (
-        f"An <b>incident</b> is one or more detections from the same camera and of the same "
-        f"type, each within {r.gap_minutes} minutes of the previous, lasting at most "
-        f"{r.max_span_minutes} minutes. Incidents are the unit of this report; raw detections "
-        f"are shown for reference only. Detections an operator dismissed (false alarms, "
-        f"duplicates, or people and places the PPE rule does not apply to) are not counted."
+        f"A <b>violation</b> is one safety rule seen broken on one camera, observed over one or "
+        f"more <b>detections</b> (the individual AI sightings): detections of the same type on "
+        f"the same camera, each within {r.gap_minutes} minutes of the previous, form one "
+        f"violation lasting at most {r.max_span_minutes} minutes, and a violation never runs "
+        f"past the start of a shift day. Violations are the unit of this report; detections are "
+        f"shown for reference only. Detections an operator dismissed (false alarms, duplicates, "
+        f"or people and places the PPE rule does not apply to) are not counted."
         f" <b>Monitored camera-hours</b> are the hours cameras actually ran AI detection in the "
-        f"period. <b>Incidents per monitored camera-hour</b> divides incidents (not raw "
+        f"period. <b>Violations per monitored camera-hour</b> divides violations (not "
         f"detections) by those hours, leaving out time a camera was off, disabled or had no "
-        f"models. The portal's Analytics page shows violations (raw detections) per monitored "
-        f"camera-hour, which is higher for the same period."
+        f"models. The portal's Analytics page counts violations the same way."
     )
+    if RENAME_NOTE_UNTIL and r.generated_at.date() < RENAME_NOTE_UNTIL:
+        text += (
+            " Earlier reports called violations “incidents”."
+        )
     if r.is_shift:
         name, start, end = r.shift
         text += (
@@ -588,9 +599,9 @@ def _project_to_date(r: ReportData, st: dict) -> list:
     top_area = t.by_area.most_common(1)
     top_type = t.by_type.most_common(1)
     cells = [
-        ("INCIDENTS", fmt_int(t.incidents)),
+        ("VIOLATIONS", fmt_int(t.incidents)),
         ("A DAY ON AVERAGE", fmt_rate(t.incidents / ptd.days) if ptd.days else "—"),
-        ("RAW DETECTIONS", fmt_int(t.detections)),
+        ("DETECTIONS", fmt_int(t.detections)),
         ("TOP AREA", top_area[0][0] if top_area else "—"),
         ("TOP ISSUE", top_type[0][0] if top_type else "—"),
     ]
@@ -631,32 +642,32 @@ def summary_section(r: ReportData, st: dict) -> list:
         f"across {areas} area{'s' * (areas != 1)} and {cameras} camera{'s' * (cameras != 1)}"
     )
     if not r.current.incidents:
-        lead = f"No safety incidents were recorded {'in' if r.is_shift else 'on' if r.is_daily else 'from'} {_period(r)}."
+        lead = f"No safety violations were recorded {'in' if r.is_shift else 'on' if r.is_daily else 'from'} {_period(r)}."
     elif r.is_shift:
         lead = (
-            f"In {_period(r)}, AI recorded <b>{fmt_int(r.current.incidents)} safety incidents</b> "
+            f"In {_period(r)}, AI recorded <b>{fmt_int(r.current.incidents)} safety violations</b> "
             f"{where}."
         )
     elif r.is_daily:
         lead = (
             f"On {_period(r)} ({_day_hours(r) or 'midnight to midnight'}), AI recorded "
-            f"<b>{fmt_int(r.current.incidents)} safety incidents</b> {where}."
+            f"<b>{fmt_int(r.current.incidents)} safety violations</b> {where}."
         )
     else:
         lead = (
             f"From {_period(r)}, AI recorded <b>{fmt_int(r.current.incidents)} safety "
-            f"incidents</b> {where}: on average {fmt_rate(r.incidents_per_day)} a day."
+            f"violations</b> {where}: on average {fmt_rate(r.incidents_per_day)} a day."
         )
     rate = r.incidents_per_camera_hour
     if r.current.incidents and rate is not None:
         lead += (
-            f" That is <b>{fmt_per_hour(rate)} incidents per monitored camera-hour</b> "
+            f" That is <b>{fmt_per_hour(rate)} violations per monitored camera-hour</b> "
             f"({fmt_int(r.monitored_camera_hours)} camera-hours monitored)."
         )
     out += [Paragraph(lead, st["lead"]), Spacer(1, 14), KpiTiles(_tiles(r), CONTENT_W), Spacer(1, 8)]
 
     baseline = f"{DAILY_BASELINE_DAYS}-day average" if r.single_period else "previous period"
-    secondary = f"Raw detections: <b>{fmt_int(r.current.detections)}</b>"
+    secondary = f"Detections: <b>{fmt_int(r.current.detections)}</b>"
     if r.has_comparison:
         prev = (
             fmt_rate(r.per_day(r.prev.detections, r.previous)) + f" a {r.unit}"
@@ -668,7 +679,7 @@ def summary_section(r: ReportData, st: dict) -> list:
     if dismissed:
         secondary += (
             f". Dismissed by operators, not counted: {fmt_int(dismissed)} "
-            f"incident{'s' * (dismissed != 1)}"
+            f"violation{'s' * (dismissed != 1)}"
         )
     notes = [secondary + "."]
 
@@ -681,7 +692,7 @@ def summary_section(r: ReportData, st: dict) -> list:
         notes.append(f"No comparison: there is no data for the {baseline} ({_prev_period(r)}).")
     elif r.comparison_partial:
         notes.append(
-            f"Changes compare incidents per {r.unit}: the {baseline} ({_prev_period(r)}) has data for "
+            f"Changes compare violations per {r.unit}: the {baseline} ({_prev_period(r)}) has data for "
             f"{r.previous.covered_days:.0f} of {r.previous.expected:.0f} {r.unit}s, because monitoring "
             f"for this project started during it."
         )
@@ -716,14 +727,14 @@ def areas_section(r: ReportData, st: dict) -> list:
     out: list = [
         Paragraph("Areas at a glance", st["h1"]),
         Paragraph(
-            f"Each manway or work area, largest first: its incidents and change against "
+            f"Each manway or work area, largest first: its violations and change against "
             f"{r.baseline_label}, what they were, and the camera that saw most of them.",
             st["lead"],
         ),
         Spacer(1, 12),
     ]
     if not r.areas:
-        return out + [Paragraph("No incidents in this period.", st["body"])]
+        return out + [Paragraph("No violations in this period.", st["body"])]
     gap = 10
     card_w = (CONTENT_W - gap) / 2
     cards = [AreaCard(a, r, card_w) for a in r.areas]
@@ -755,7 +766,7 @@ def trend_section(r: ReportData, st: dict) -> list:
         name, s_start, s_end = r.shift
         first = r.by_day[0][0] if r.by_day else r.report_day
         since = f" (since monitoring started on {first:%-d %b})" if len(r.by_day) < 30 else ""
-        heading = f"Incidents in {name}, last {len(r.by_day)} shifts{since}"
+        heading = f"Violations in {name}, last {len(r.by_day)} shifts{since}"
         caption = (
             f"One bar per {name} ({s_start}–{s_end}, {r.timezone}); the report's shift is "
             f"highlighted."
@@ -770,7 +781,7 @@ def trend_section(r: ReportData, st: dict) -> list:
             if len(r.by_day) < 30
             else ""
         )
-        heading = f"Incidents per day, last {len(r.by_day)} days{since}"
+        heading = f"Violations per day, last {len(r.by_day)} days{since}"
         caption = (
             f"The report day is highlighted. Days are shift days ({_day_hours(r) or 'midnight to midnight'}, "
             f"{r.timezone})."
@@ -779,9 +790,9 @@ def trend_section(r: ReportData, st: dict) -> list:
         )
         ref_label = f"{DAILY_BASELINE_DAYS}-day average"
     else:
-        heading = "Incidents per day"
+        heading = "Violations per day"
         caption = (
-            f"Incidents by the day they started, local time ({r.timezone})."
+            f"Violations by the day they started, local time ({r.timezone})."
             + (" Dashed line: the previous period's daily average." if ref is not None else "")
         )
         ref_label = "Previous period average"
@@ -799,16 +810,16 @@ def trend_section(r: ReportData, st: dict) -> list:
     notes = {k: f"+{v} dismissed" for k, v in dismissed.items()}
     by_type = r.by_type
     out += [
-        Paragraph(f"Incidents by {_type_heading(r)}", st["h2"]),
+        Paragraph(f"Violations by {_type_heading(r)}", st["h2"]),
         Paragraph(
-            "Share of all incidents in the period."
-            + (" “Dismissed” shows incidents operators set aside (false alarms, duplicates "
+            "Share of all violations in the period."
+            + (" “Dismissed” shows violations operators set aside (false alarms, duplicates "
                "or exemptions); they are not counted." if dismissed else ""),
             st["caption"],
         ),
         charts.hbars(by_type, CONTENT_W, total=r.current.incidents, annotations=notes)
         if by_type
-        else Paragraph("No incidents in this period.", st["body"]),
+        else Paragraph("No violations in this period.", st["body"]),
     ]
     only_dismissed = [(k, v) for k, v in dismissed.items() if k not in r.current.by_type]
     if only_dismissed:
@@ -872,28 +883,28 @@ def where_when_section(r: ReportData, st: dict) -> list:
             (f"Other areas ({len(rest)})", sum(n for _, n in rest))
         ]
     out += [
-        Paragraph("Incidents by area", st["h2"]),
+        Paragraph("Violations by area", st["h2"]),
         Paragraph("Areas are manways or work areas, from the camera's configured area.",
                   st["caption"]),
         charts.hbars(areas, CONTENT_W, total=r.current.incidents)
         if areas
-        else Paragraph("No incidents in this period.", st["body"]),
+        else Paragraph("No violations in this period.", st["body"]),
     ]
     if r.is_shift:
         out += [
-            Paragraph("When incidents start, hour by hour", st["h2"]),
+            Paragraph("When violations start, hour by hour", st["h2"]),
             Paragraph(
-                f"Incidents by the hour of the shift they started in, local time ({r.timezone}).",
+                f"Violations by the hour of the shift they started in, local time ({r.timezone}).",
                 st["caption"],
             ),
             charts.hour_bars(r.by_hour, CONTENT_W, 170),
         ]
     else:
         out += [
-            Paragraph("When incidents start", st["h2"]),
+            Paragraph("When violations start", st["h2"]),
             Paragraph(
-                f"Incidents by the weekday and hour they started, local time ({r.timezone}). "
-                f"Darker cells had more incidents.",
+                f"Violations by the weekday and hour they started, local time ({r.timezone}). "
+                f"Darker cells had more violations.",
                 st["caption"],
             ),
             charts.heatmap(r.heatmap, CONTENT_W, WEEKDAYS),
@@ -908,7 +919,7 @@ def _shifts_block(r: ReportData, st: dict) -> list:
         return []
     labels = {s.name: f"{s.name} ({s.hours_label})" for s in active}
     vs = _vs(r)
-    rows = [["Shift", "Hours", "Hours monitored", "Incidents", "Per hour", f"Change {vs}"]]
+    rows = [["Shift", "Hours", "Hours monitored", "Violations", "Per hour", f"Change {vs}"]]
     for s in active:
         change = r.change(s.incidents, r.prev.by_shift.get(s.name, 0))
         rows.append([
@@ -926,7 +937,7 @@ def _shifts_block(r: ReportData, st: dict) -> list:
         Paragraph("Shifts", st["h2"]),
         Paragraph(
             "Shift names and hours come from the site's shift schedule. Per hour compares "
-            "shifts of different lengths fairly: incidents divided by the hours the shift ran "
+            "shifts of different lengths fairly: violations divided by the hours the shift ran "
             "in the period.",
             st["caption"],
         ),
@@ -947,7 +958,7 @@ def gallery_section(r: ReportData, st: dict) -> list:
     out: list = [
         Paragraph("Evidence", st["h1"]),
         Paragraph(
-            f"The {len(r.gallery)} most significant incidents of the period: most severe "
+            f"The {len(r.gallery)} most significant violations of the period: most severe "
             f"first, then the longest, spread across areas and cameras. Each image is the "
             f"frame the AI analysed, cropped around the detection (red box).",
             st["lead"],
@@ -963,7 +974,7 @@ def gallery_section(r: ReportData, st: dict) -> list:
         if item.image:
             picture = Image(BytesIO(item.image), width=card_w, height=img_h)
         else:
-            picture = Table([[Paragraph("No saved frame for this incident", st["caption"])]],
+            picture = Table([[Paragraph("No saved frame for this violation", st["caption"])]],
                             colWidths=[card_w], rowHeights=[img_h])
             picture.setStyle(TableStyle([
                 ("BACKGROUND", (0, 0), (-1, -1), PANEL),
@@ -1013,7 +1024,7 @@ def recommendations_section(r: ReportData, st: dict) -> list:
         Spacer(1, 16),
         _note_box(
             "These recommendations come from fixed rules applied to the figures in this "
-            "report. They point to where and when incidents concentrate, not to their cause; "
+            "report. They point to where and when violations concentrate, not to their cause; "
             "site knowledge decides the right response.",
             st,
         ),
@@ -1025,15 +1036,15 @@ def appendix_section(r: ReportData, st: dict) -> list:
     shown = r.incidents[:APPENDIX_MAX_ROWS]
     if total > len(shown):
         lead = (
-            f"The first {fmt_int(len(shown))} of {fmt_int(total)} incidents, oldest first. "
+            f"The first {fmt_int(len(shown))} of {fmt_int(total)} violations, oldest first. "
             f"The XLSX report lists them all."
         )
     else:
-        lead = f"All {fmt_int(total)} incidents in the period, oldest first."
-    out: list = [Paragraph("Appendix: incident list", st["h1"]), Paragraph(lead, st["lead"]),
+        lead = f"All {fmt_int(total)} violations in the period, oldest first."
+    out: list = [Paragraph("Appendix: violation list", st["h1"]), Paragraph(lead, st["lead"]),
                  Spacer(1, 8)]
     if not shown:
-        return out + [Paragraph("No incidents in this period.", st["body"])]
+        return out + [Paragraph("No violations in this period.", st["body"])]
     widths = [64, 38, 92, 128, 86, 44, CONTENT_W - 452]
     rows = [["Start", "Minutes", "Area", "Camera", "Type", "Detections", "Reviewed"]]
     for i in shown:

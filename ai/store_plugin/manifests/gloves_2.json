@@ -3,6 +3,7 @@
   "model_id": "gloves_2",
   "display_name": "Gloves 2",
   "weights": "gloves.pt",
+  "draft_id": "90d939bf-421d-4ecf-9d80-926938c96f48",
   "task": "detect",
   "imgsz": 640,
   "classes": {"0": "no-gloves"},

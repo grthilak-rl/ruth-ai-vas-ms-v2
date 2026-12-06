@@ -79,7 +79,7 @@ def _r1_area_type(r: ReportData, areas: dict[str, list]) -> list[Recommendation]
             continue
         _, action = action_for(kind)
         out.append(Recommendation(
-            f"At {area}, {kind.lower()} accounts for {fmt_int(k)} incidents "
+            f"At {area}, {kind.lower()} accounts for {fmt_int(k)} violations "
             f"({fmt_pct(k / n)} of the area's). {_cap(action)}.",
             k, area,
         ))
@@ -102,7 +102,7 @@ def _r2_time_window(r: ReportData, areas: dict[str, list]) -> list[Recommendatio
             continue
         out.append(Recommendation(
             f"Schedule supervisor rounds at {area} between {fmt_hhmm(start)} and "
-            f"{fmt_hhmm(start + WINDOW_HOURS)}, when {fmt_pct(share)} of its incidents start.",
+            f"{fmt_hhmm(start + WINDOW_HOURS)}, when {fmt_pct(share)} of its violations start.",
             best, area,
         ))
     return out
@@ -117,7 +117,7 @@ def _r3_shift(r: ReportData) -> list[Recommendation]:
     if lo.per_hour == 0 or hi.per_hour / lo.per_hour < 1.5:
         return []
     return [Recommendation(
-        f"Review PPE supervision on {hi.name} ({hi.hours_label}): its incident rate is "
+        f"Review PPE supervision on {hi.name} ({hi.hours_label}): its violation rate is "
         f"{hi.per_hour / lo.per_hour:.1f}× that of {lo.name}.",
         hi.incidents,
     )]
@@ -132,8 +132,8 @@ def _r4_sustained(r: ReportData, areas: dict[str, list]) -> list[Recommendation]
         kind = Counter(i.type_label for i in long).most_common(1)[0][0]
         item, action = action_for(kind)
         out.append(Recommendation(
-            f"At {area}, {fmt_int(len(long))} incidents lasted {LONG_MINUTES} minutes or more. "
-            f"Long incidents suggest {item} are not to hand or not suited to the task: {action}.",
+            f"At {area}, {fmt_int(len(long))} violations lasted {LONG_MINUTES} minutes or more. "
+            f"Long-running violations suggest {item} are not to hand or not suited to the task: {action}.",
             len(long), area,
         ))
     return out
@@ -152,7 +152,7 @@ def _r5_camera(r: ReportData, areas: dict[str, list]) -> list[Recommendation]:
         if k < MIN_INCIDENTS or k / len(incs) < 0.6:
             continue
         out.append(Recommendation(
-            f"Most of {area}'s incidents ({fmt_pct(k / len(incs))}) are seen by {cam}: "
+            f"Most of {area}'s violations ({fmt_pct(k / len(incs))}) are seen by {cam}: "
             f"focus PPE checks on the access point it covers.",
             k, area,
         ))
@@ -175,7 +175,7 @@ def _r6_rising(r: ReportData) -> list[Recommendation]:
         # What this concerns is the rise, not the area's whole count.
         excess = cur - r.per_day(prev, r.previous) * r.period.covered_days
         out.append(Recommendation(
-            f"Find out what changed at {area}: incidents per day are up {fmt_pct(change)} on "
+            f"Find out what changed at {area}: violations per day are up {fmt_pct(change)} on "
             f"{r.baseline_label}. A new crew, a new work front or changed access are the usual "
             f"causes.",
             max(round(excess), 1), area,

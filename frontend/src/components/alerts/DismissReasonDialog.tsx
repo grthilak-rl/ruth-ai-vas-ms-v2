@@ -12,7 +12,7 @@ import './DismissReasonDialog.css';
 
 interface DismissReasonDialogProps {
   isOpen: boolean;
-  /** How many violations will be dismissed */
+  /** How many detections will be dismissed */
   count: number;
   /** What is being dismissed, e.g. "Missing gloves on REFORMER2 · OUT, 10:02 – 10:31 AM." */
   context?: string;
@@ -71,7 +71,7 @@ export function DismissReasonDialog({
 
   const needsNote = noteRequired(reason);
   const canConfirm = !!reason && (!needsNote || note.trim().length > 0) && !isPending;
-  const plural = count === 1 ? 'violation' : 'violations';
+  const plural = count === 1 ? 'detection' : 'detections';
 
   const renderOption = (option: DismissReasonOption, index: number) => (
     <label key={option.value} className="dismiss-reason__option">

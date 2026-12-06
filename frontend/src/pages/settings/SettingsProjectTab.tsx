@@ -39,7 +39,7 @@ import './SettingsProjectTab.css';
  */
 
 const TABLE_LABELS: Record<string, string> = {
-  violations: 'violations',
+  violations: 'detections',
   evidence: 'evidence',
   events: 'events',
   stream_sessions: 'sessions',

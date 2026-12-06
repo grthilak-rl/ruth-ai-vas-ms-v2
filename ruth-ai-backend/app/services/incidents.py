@@ -14,10 +14,16 @@ into hour-sized incidents rather than one card.
 Computed on the fly from the filtered violations, never stored: filters
 change what an incident contains (viewing "Open" groups only the open ones),
 and new repeats extend the newest incident as they arrive.
+
+Users call these groups "violations" and the rows "detections". Every count
+of them (Violations page, Analytics, reports, the snapshot export) goes
+through ``GroupingRule.group``: the gap and span from settings, and never
+across a shift-day boundary (the first shift's start, as report days), so a
+day's figure is the same everywhere and per-day counts add up.
 """
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, tzinfo
 from typing import Iterable, Protocol
 from uuid import UUID
 
@@ -97,3 +103,49 @@ def group_incidents(
 
     incidents.sort(key=lambda i: (i.last_at, i.key), reverse=True)
     return incidents
+
+
+@dataclass(frozen=True)
+class GroupingRule:
+    """How detections form violations, site-wide."""
+
+    gap: timedelta
+    max_span: timedelta
+    tz: tzinfo
+    #: Shift-day start, minutes after local midnight.
+    day_offset: int
+
+    def shift_day(self, ts: datetime):
+        return (ts.astimezone(self.tz) - timedelta(minutes=self.day_offset)).date()
+
+    def group(self, rows: Iterable[IncidentRow]) -> list[Incident]:
+        """group_incidents within each shift day; most recently active first."""
+        by_day: dict = {}
+        for row in rows:
+            by_day.setdefault(self.shift_day(row.timestamp), []).append(row)
+        incidents: list[Incident] = []
+        for members in by_day.values():
+            incidents += group_incidents(members, self.gap, self.max_span)
+        incidents.sort(key=lambda i: (i.last_at, i.key), reverse=True)
+        return incidents
+
+
+def grouping_rule(schedule, settings=None) -> GroupingRule:
+    """The rule for a shift schedule and the incident settings."""
+    from app.core.config import get_settings
+    from app.services.shift_schedule import day_offset_minutes
+
+    settings = settings or get_settings()
+    return GroupingRule(
+        gap=timedelta(minutes=settings.incident_gap_minutes),
+        max_span=timedelta(minutes=settings.incident_max_span_minutes),
+        tz=schedule.tzinfo,
+        day_offset=day_offset_minutes(schedule),
+    )
+
+
+async def load_grouping_rule(db) -> GroupingRule:
+    """The site's rule: the stored shift schedule and current settings."""
+    from app.services.shift_service import ShiftService
+
+    return grouping_rule(await ShiftService(db).get_schedule())

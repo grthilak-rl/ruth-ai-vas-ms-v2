@@ -61,14 +61,14 @@ def _trend(r: ReportData) -> Insight | None:
         return None
     if r.single_period:
         text = (
-            f"{fmt_int(r.current.incidents)} incidents this {r.unit}: {fmt_pct(abs(change))} "
+            f"{fmt_int(r.current.incidents)} violations this {r.unit}: {fmt_pct(abs(change))} "
             f"{'above' if change > 0 else 'below'} {r.baseline_label} of "
             f"{fmt_rate(r.prev_incidents_per_day)} a {r.unit}."
         )
     else:
         word = "rose" if change > 0 else "fell"
         text = (
-            f"Incidents per day {word} {fmt_pct(abs(change))} compared with {r.baseline_label} "
+            f"Violations per day {word} {fmt_pct(abs(change))} compared with {r.baseline_label} "
             f"(from {fmt_rate(r.prev_incidents_per_day)} to {fmt_rate(r.incidents_per_day)} a day)."
         )
     if r.comparison_partial:
@@ -88,7 +88,7 @@ def _area(r: ReportData) -> Insight | None:
         return None
     types = Counter(i.type_label for i in r.incidents if i.area == area)
     top_type, tn = types.most_common(1)[0]
-    text = f"{area} accounts for {fmt_pct(share)} of all incidents"
+    text = f"{area} accounts for {fmt_pct(share)} of all violations"
     if tn / n >= 0.5:
         text += f", mostly {top_type.lower()} ({fmt_pct(tn / n)} of them)"
     # A rising top area is said here, not again by _rising_area.
@@ -106,7 +106,7 @@ def _type(r: ReportData) -> Insight | None:
     if share < 0.4:
         return None
     return Insight(
-        f"{label} is the most common issue: {fmt_pct(share)} of incidents "
+        f"{label} is the most common issue: {fmt_pct(share)} of violations "
         f"({fmt_int(n)} of {fmt_int(r.current.incidents)}).",
         share,
     )
@@ -126,7 +126,7 @@ def _peak_window(r: ReportData) -> Insight | None:
     if share < 2 * uniform:
         return None
     return Insight(
-        f"Incidents cluster between {fmt_hhmm(best_start)} and "
+        f"Violations cluster between {fmt_hhmm(best_start)} and "
         f"{fmt_hhmm(best_start + PEAK_WINDOW_HOURS)}: {fmt_pct(share)} of them start in "
         f"these {PEAK_WINDOW_HOURS} hours.",
         (share - uniform) * 2.5,
@@ -145,7 +145,7 @@ def _shifts(r: ReportData) -> Insight | None:
     if ratio < 1.3:
         return None
     return Insight(
-        f"{hi.name} ({hi.start}–{hi.end}) has {ratio:.1f}× the incident rate of "
+        f"{hi.name} ({hi.start}–{hi.end}) has {ratio:.1f}× the violation rate of "
         f"{lo.name} ({lo.start}–{lo.end}), per hour on shift.",
         min(ratio - 1, 1.2),
     )
@@ -166,7 +166,7 @@ def _weekday(r: ReportData) -> Insight | None:
         return None
     return Insight(
         f"{WEEKDAY_NAMES[wd]}s are the busiest, with {top / overall:.1f}× the average "
-        f"daily number of incidents.",
+        f"daily number of violations.",
         min(top / overall - 1, 1.0),
     )
 
@@ -179,7 +179,7 @@ def _long_incidents(r: ReportData) -> Insight | None:
     if share < 0.1:
         return None
     return Insight(
-        f"{fmt_int(len(long))} incidents ({fmt_pct(share)}) lasted {LONG_INCIDENT_MINUTES} minutes "
+        f"{fmt_int(len(long))} violations ({fmt_pct(share)}) lasted {LONG_INCIDENT_MINUTES} minutes "
         f"or longer: sustained non-compliance rather than a brief lapse.",
         share * 1.5,
     )
@@ -200,7 +200,7 @@ def _rising_area(r: ReportData) -> Insight | None:
         return None
     area, change = best
     return Insight(
-        f"{area} is rising: {fmt_pct(change)} more incidents per day than {r.baseline_label}.",
+        f"{area} is rising: {fmt_pct(change)} more violations per day than {r.baseline_label}.",
         min(change, 1.0) * 0.8,
     )
 

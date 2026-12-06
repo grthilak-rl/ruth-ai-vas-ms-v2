@@ -3,6 +3,7 @@
   "model_id": "goggles_3",
   "display_name": "Goggles 3",
   "weights": "goggles3.pt",
+  "draft_id": "8765d4c1-88e5-4e80-87ed-c25b4eb0a68d",
   "task": "detect",
   "imgsz": 1280,
   "classes": {"0": "no-goggles"},

@@ -41,7 +41,7 @@ export function CameraViolationsList({
   if (violations.length === 0) {
     return (
       <div className="camera-violations-list__empty">
-        <p>No violations today</p>
+        <p>No violation detections today</p>
       </div>
     );
   }

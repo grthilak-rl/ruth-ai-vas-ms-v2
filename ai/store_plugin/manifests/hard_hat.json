@@ -3,6 +3,7 @@
   "model_id": "hard_hat",
   "display_name": "Hard Hat",
   "weights": "besthardhat.pt",
+  "draft_id": "3f14be4a-1c9b-4691-9c3f-944b1204b6d4",
   "task": "detect",
   "imgsz": 1280,
   "classes": {"0": "hardhat", "1": "no-hardhat"},

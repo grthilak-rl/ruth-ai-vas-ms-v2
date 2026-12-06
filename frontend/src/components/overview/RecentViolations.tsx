@@ -54,7 +54,7 @@ export function RecentViolations() {
     return (
       <section className="recent-violations">
         <div className="recent-violations__header">
-          <h2 className="recent-violations__title">Recent Violations</h2>
+          <h2 className="recent-violations__title">Recent detections</h2>
         </div>
         <div className="recent-violations__list">
           {Array.from({ length: 3 }).map((_, i) => (
@@ -75,10 +75,10 @@ export function RecentViolations() {
     return (
       <section className="recent-violations">
         <div className="recent-violations__header">
-          <h2 className="recent-violations__title">Recent Violations</h2>
+          <h2 className="recent-violations__title">Recent detections</h2>
         </div>
         <div className="recent-violations__error">
-          <p>Couldn't load recent violations.</p>
+          <p>Couldn't load recent detections.</p>
           <button
             type="button"
             className="recent-violations__retry"
@@ -96,10 +96,10 @@ export function RecentViolations() {
     return (
       <section className="recent-violations">
         <div className="recent-violations__header">
-          <h2 className="recent-violations__title">Recent Violations</h2>
+          <h2 className="recent-violations__title">Recent detections</h2>
         </div>
         <div className="recent-violations__empty">
-          <p>No recent violations</p>
+          <p>No recent detections</p>
           <p className="recent-violations__empty-hint">
             New detections will appear here automatically.
           </p>
@@ -112,7 +112,7 @@ export function RecentViolations() {
   return (
     <section className="recent-violations">
       <div className="recent-violations__header">
-        <h2 className="recent-violations__title">Recent Violations</h2>
+        <h2 className="recent-violations__title">Recent detections</h2>
         <Link to="/alerts" className="recent-violations__view-all">
           View All &rarr;
         </Link>

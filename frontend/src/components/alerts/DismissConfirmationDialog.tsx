@@ -40,9 +40,9 @@ export function DismissConfirmationDialog({
   onConfirm,
   onCancel,
   isPending = false,
-  title = 'Dismiss Violation',
+  title = 'Dismiss Detection',
   message = 'Are you sure you want to dismiss this alert?',
-  note = 'This marks the violation as a false positive. Dismissed violations can be found using the "Dismissed" status filter and are counted for analytics.',
+  note = 'This marks the detection as a false positive. Dismissed detections can be found using the "Dismissed" status filter and are counted for analytics.',
   confirmLabel = 'Yes, Dismiss',
   pendingLabel = 'Dismissing...',
 }: DismissConfirmationDialogProps) {

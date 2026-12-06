@@ -3,6 +3,7 @@
   "model_id": "gloves",
   "display_name": "Gloves",
   "weights": "bestgloves.pt",
+  "draft_id": "6422fba6-0c21-4d9d-a958-7a7064b91a23",
   "task": "detect",
   "imgsz": 1280,
   "classes": {"0": "gloves", "1": "no-gloves"},

@@ -311,7 +311,7 @@ export function frozenOpenSelection(
  * Violations in the period that the status filter hides, from the
  * response's per-status counts (taken under every filter but status). With
  * no status selected nothing is hidden. `text` reads after the count:
- * "1,268 more in this period were reviewed or dismissed".
+ * "1,268 more detections in this period were reviewed or dismissed".
  */
 export function hiddenByStatus(
   statuses: ViolationStatus[],
@@ -323,7 +323,7 @@ export function hiddenByStatus(
   const words = hidden.map((s) => (s === 'open' ? 'still open' : s));
   const list = words.length > 1 ? `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}` : (words[0] ?? '');
   const verb = hidden.includes('open') ? 'are' : 'were';
-  return { count, statuses: hidden, text: count ? `more in this period ${verb} ${list}` : '' };
+  return { count, statuses: hidden, text: count ? `more detections in this period ${verb} ${list}` : '' };
 }
 
 /** Distinct camera areas (manways), sorted, for the Area filter. */

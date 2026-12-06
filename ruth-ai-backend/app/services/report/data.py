@@ -54,10 +54,10 @@ from app.models import Device, Violation
 from app.models.enums import EvidenceStatus, EvidenceType, ViolationStatus
 from app.models.evidence import Evidence
 from app.models.project import Project
-from app.services.incidents import group_incidents
+from app.services.incidents import GroupingRule
 from app.services.product_branding import ReportProductBrand, report_brand
 from app.services.report.branding import ReportBranding, get_branding
-from app.services.shift_schedule import ShiftSchedule
+from app.services.shift_schedule import ShiftSchedule, day_offset_minutes  # noqa: F401 (re-exported)
 from app.services.shift_service import ShiftService
 from app.services.violation_labels import ViolationLabeler
 from app.services.violation_severity import SEVERITY_RANK
@@ -68,8 +68,8 @@ MODE_ALL = "all"
 MODE_VERIFIED = "verified"
 
 MODE_LABELS = {
-    MODE_ALL: "All incidents, excluding those dismissed by an operator",
-    MODE_VERIFIED: "Verified incidents only (reviewed or resolved by an operator)",
+    MODE_ALL: "All violations, excluding those dismissed by an operator",
+    MODE_VERIFIED: "Verified violations only (reviewed or resolved by an operator)",
 }
 
 PRESET_DAILY = "daily"
@@ -371,13 +371,6 @@ class ReportData:
 # ---------------------------------------------------------------------------
 
 
-def day_offset_minutes(schedule: ShiftSchedule) -> int:
-    """A report day starts with the schedule's first shift, else at midnight."""
-    if schedule.mode == "shifts" and schedule.shifts:
-        return schedule.shifts[0].start_minute
-    return 0
-
-
 def report_day_of(local: datetime, offset: int) -> date:
     return (local - timedelta(minutes=offset)).date()
 
@@ -590,29 +583,14 @@ def build_report(
         r for r in rows if _value(r.status) == DISMISSED and start <= r.timestamp < end
     ]
 
-    def day_cuts(lo: datetime, hi: datetime) -> list[datetime]:
-        """Report-day starts strictly inside (lo, hi), UTC."""
-        cuts = []
-        day = report_day_of(lo.astimezone(tz), win.day_offset) + timedelta(days=1)
-        while True:
-            local = datetime.combine(
-                day, time(win.day_offset // 60, win.day_offset % 60), tzinfo=tz
-            )
-            cut = local.astimezone(timezone.utc)
-            if cut >= hi:
-                return cuts
-            cuts.append(cut)
-            day += timedelta(days=1)
+    # The site-wide rule (incidents.GroupingRule), as on the Violations page
+    # and in Analytics: never across a shift day, so a day's figure is the
+    # same in the daily report, the weekly one, the project-to-date total and
+    # the app, and the per-day bars always add up to the headline.
+    rule = GroupingRule(gap=gap, max_span=span, tz=tz, day_offset=day_offset_minutes(schedule))
 
     def incidents_in(lo, hi) -> list:
-        # Cut at report-day boundaries: a day's figure is then the same in
-        # the daily report, the weekly one and the project-to-date total,
-        # and the per-day bars always add up to the headline.
-        edges = [lo, *day_cuts(lo, hi), hi]
-        grouped = []
-        for a, b in zip(edges, edges[1:]):
-            members = kept[bisect_left(stamps, a):bisect_left(stamps, b)]
-            grouped += group_incidents(members, gap, span)
+        grouped = rule.group(kept[bisect_left(stamps, lo):bisect_left(stamps, hi)])
         if mode == MODE_VERIFIED:
             grouped = [
                 i for i in grouped if any(_value(m.status) in VERIFIED_STATUSES for m in i.members)
@@ -741,7 +719,7 @@ def build_report(
         )
 
     dismissed_by_type = Counter(
-        label(i.members[0]) for i in group_incidents(dismissed, gap, span)
+        label(i.members[0]) for i in rule.group(dismissed)
     )
 
     return ReportData(

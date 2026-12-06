@@ -6,7 +6,7 @@ interface SummaryStripProps {
   incidents: number;
   violations: number;
   gapMinutes: number;
-  /** "last 7 days", "today", … */
+  /** "Last 7 shift days (from 07:00)", "Today (shift day, from 07:00)", … */
   rangeLabel: string;
   /** Violations per status under every filter but status (absent from older backends) */
   statusCounts?: Partial<Record<ViolationStatus, number>>;
@@ -18,8 +18,8 @@ const n = (value: number) => value.toLocaleString('en-US');
 
 /**
  * Totals for the current filters, across every page: what needs attention
- * before scrolling. Severity counts are incidents (what an operator works
- * through); the tooltip gives the violations behind them.
+ * before scrolling. Severity counts are violations (what an operator works
+ * through); the tooltip gives the detections behind them.
  */
 export function SummaryStrip({
   summary,
@@ -37,29 +37,29 @@ export function SummaryStrip({
     <section className="summary-strip" aria-label="Summary for the current filters">
       <dl className="summary-strip__stats">
         <div className="summary-strip__stat">
-          <dt>Incidents</dt>
+          <dt>Violations</dt>
           <dd>{n(incidents)}</dd>
         </div>
         <div className="summary-strip__stat">
-          <dt>Violations</dt>
+          <dt>Detections</dt>
           <dd>{n(violations)}</dd>
         </div>
         {summary && (
           <>
             <div className="summary-strip__stat">
-              <dt>Open</dt>
+              <dt>Open detections</dt>
               <dd>{n(summary.open_violations)}</dd>
             </div>
             <div
               className="summary-strip__stat summary-strip__stat--critical"
-              title={`${n(summary.violations_by_severity.critical)} critical violations`}
+              title={`${n(summary.violations_by_severity.critical)} critical detections`}
             >
               <dt>Critical</dt>
               <dd>{n(summary.incidents_by_severity.critical)}</dd>
             </div>
             <div
               className="summary-strip__stat summary-strip__stat--high"
-              title={`${n(summary.violations_by_severity.high)} high violations`}
+              title={`${n(summary.violations_by_severity.high)} high detections`}
             >
               <dt>High</dt>
               <dd>{n(summary.incidents_by_severity.high)}</dd>
@@ -73,7 +73,7 @@ export function SummaryStrip({
                 className="summary-strip__stat summary-strip__stat--wide"
                 title="Every status in this period, under the other filters"
               >
-                <dt>By status</dt>
+                <dt>Detections by status</dt>
                 <dd className="summary-strip__statuses">
                   {byStatus.map((s, i) => (
                     <span key={s}>
@@ -89,7 +89,7 @@ export function SummaryStrip({
                 <dt>Busiest area</dt>
                 <dd>
                   {summary.top_area}{' '}
-                  <span className="summary-strip__sub">{n(summary.top_area_violations)} violations</span>
+                  <span className="summary-strip__sub">{n(summary.top_area_violations)} detections</span>
                 </dd>
               </div>
             )}
@@ -97,7 +97,7 @@ export function SummaryStrip({
         )}
       </dl>
       <p className="summary-strip__caption">
-        {rangeLabel} · repeats within {gapMinutes} min on the same camera are grouped
+        {rangeLabel} · detections within {gapMinutes} min on the same camera form one violation
       </p>
     </section>
   );

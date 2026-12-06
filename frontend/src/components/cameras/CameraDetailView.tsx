@@ -106,7 +106,7 @@ export function CameraDetailView({
           <div className="camera-detail__violations-card">
             <div className="camera-detail__violations-header">
               <h3 className="camera-detail__violations-title">
-                Today's Violations
+                Today's violation detections
               </h3>
               <Link
                 to={`/alerts?camera=${device.id}`}

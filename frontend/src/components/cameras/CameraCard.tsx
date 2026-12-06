@@ -68,7 +68,7 @@ export function CameraCard({
           <DetectionStatusBadge status={detectionStatus} />
           {violationCount !== undefined && (
             <span className="camera-card__violations">
-              {violationCount} violation{violationCount !== 1 ? 's' : ''}
+              {violationCount} violation detection{violationCount !== 1 ? 's' : ''}
             </span>
           )}
         </div>

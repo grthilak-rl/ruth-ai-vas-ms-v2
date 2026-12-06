@@ -10,6 +10,14 @@ export interface TimeRange {
   to: string; // ISO 8601
 }
 
+/**
+ * violations_* count violations: detections grouped by the site rule (same
+ * camera and type, 5 min gap, 60 min cap, never across a shift day), as on
+ * the Violations page and in reports. A status count groups that status's
+ * detections alone, like the Violations page's status filter.
+ * detections_* are the individual records behind them (absent from older
+ * backends).
+ */
 export interface AnalyticsTotals {
   violations_total: number;
   violations_open: number;
@@ -23,6 +31,12 @@ export interface AnalyticsTotals {
   monitored_camera_hours: number;
   /** Violations per monitored camera-hour; null when nothing was monitored. */
   violations_per_camera_hour: number | null;
+  detections_total?: number;
+  detections_open?: number;
+  detections_reviewed?: number;
+  detections_dismissed?: number;
+  detections_resolved?: number;
+  detections_per_camera_hour?: number | null;
 }
 
 export interface AnalyticsComparison {
@@ -38,6 +52,7 @@ export interface CameraBreakdown {
   violations_reviewed: number;
   violations_dismissed: number;
   violations_resolved: number;
+  detections_total?: number;
 }
 
 export interface TypeBreakdown {
@@ -53,17 +68,20 @@ export interface TypeBreakdown {
   detail_label?: string | null;
   count: number;
   percentage: number;
+  detections?: number | null;
 }
 
 export interface StatusBreakdown {
   status: string;
   count: number;
   percentage: number;
+  detections?: number | null;
 }
 
 export interface TimeSeriesBucket {
   bucket: string; // ISO 8601
   total: number;
+  detections?: number;
   by_type: Record<string, number>;
 }
 
@@ -104,12 +122,14 @@ export interface DeviceAnalytics {
   violations_by_type: Record<string, number>;
   avg_confidence: number;
   last_violation_at: string | null; // ISO 8601
+  detections_total?: number;
   monitored_hours: number;
   violations_per_camera_hour: number | null;
 }
 
 export interface DeviceStatusSummary {
   total_violations: number;
+  total_detections?: number;
   total_cameras: number;
   active_cameras: number;
   monitored_camera_hours: number;

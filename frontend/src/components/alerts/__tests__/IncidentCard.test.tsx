@@ -136,7 +136,7 @@ describe('IncidentCard', () => {
     expect(container.querySelector('.incident-card__camera-name')!.textContent).toBe('REFORMER1 · OUT');
     expect(container.querySelector('.incident-card__camera-number')!.textContent).toBe('#75081');
     expect(container.querySelector('.incident-card__type-detail')!.textContent).toBe('Missing gloves');
-    expect(container.textContent).toContain('12 violations · 3 open');
+    expect(container.textContent).toContain('12 detections · 3 open');
   });
 
   it('badges severity (not confidence), with no "New" badge while violations are open', async () => {
@@ -199,7 +199,7 @@ describe('IncidentCard', () => {
       <IncidentCard incident={incident()} statuses={['open']} onGroupAction={onGroupAction} onMemberAction={vi.fn()} expanded={false} onToggleExpand={vi.fn()} />
     );
     await act(async () => button('Dismiss 3')!.click());
-    await act(async () => button('Mark 3 reviewed')!.click());
+    await act(async () => button('Mark 3 detections reviewed')!.click());
     expect(onGroupAction.mock.calls.map((c) => c[1])).toEqual(['dismiss', 'review']);
   });
 
@@ -321,11 +321,11 @@ describe('AlertsList actions go through POST /violations/bulk', () => {
     await renderList();
     await waitFor(() => !!container.querySelector('.summary-strip'));
     const strip = container.querySelector('.summary-strip')!.textContent!;
-    expect(strip).toContain('Incidents1');
-    expect(strip).toContain('Open12');
+    expect(strip).toContain('Violations1');
+    expect(strip).toContain('Open detections12');
     expect(strip).toContain('Critical2');
     expect(strip).toContain('REFORMER1');
-    expect(strip).toContain('Last 7 days · repeats within 5 min');
+    expect(strip).toContain('Last 7 days · detections within 5 min on the same camera form one violation');
   });
 
   it('card Dismiss asks for a reason and sends one bulk request for the open ids', async () => {
@@ -334,7 +334,7 @@ describe('AlertsList actions go through POST /violations/bulk', () => {
     await waitFor(() => !!button('Dismiss 3'));
     await act(async () => button('Dismiss 3')!.click());
 
-    expect(dialog()!.textContent).toContain('Dismiss 3 violations');
+    expect(dialog()!.textContent).toContain('Dismiss 3 detections');
     expect(dialog()!.textContent).toContain('Missing gloves on REFORMER1 · OUT');
     expect(dialogButton('Dismiss 3')!.disabled).toBe(true); // no reason yet
 
@@ -383,10 +383,10 @@ describe('AlertsList actions go through POST /violations/bulk', () => {
       labelling: null,
     });
     await renderList();
-    await waitFor(() => !!button('Mark 3 reviewed'));
-    await act(async () => button('Mark 3 reviewed')!.click());
-    expect(dialog()!.textContent).toContain('Mark 3 violations reviewed?');
-    await act(async () => dialogButton('Mark 3 reviewed')!.click());
+    await waitFor(() => !!button('Mark 3 detections reviewed'));
+    await act(async () => button('Mark 3 detections reviewed')!.click());
+    expect(dialog()!.textContent).toContain('Mark 3 detections reviewed?');
+    await act(async () => dialogButton('Mark 3 detections reviewed')!.click());
     await waitFor(() => !!container.querySelector('.incident-card__error'));
     expect(api.bulkUpdateViolations.mock.calls[0][0]).toEqual({
       ids: ['v-latest', 'v2', 'v3'], action: 'review', dismiss_reason: undefined, note: undefined,
@@ -412,13 +412,13 @@ describe('AlertsList actions go through POST /violations/bulk', () => {
     // Only incidents with something open: review and dismiss only touch
     // open violations, so a fully-reviewed incident is not selectable by
     // its own checkbox or by "Select page".
-    expect(container.querySelector('.alerts-list__bulk-count')!.textContent).toBe('2 incidents · 5 open violations selected');
+    expect(container.querySelector('.alerts-list__bulk-count')!.textContent).toBe('2 violations · 5 open detections selected');
     expect(container.querySelectorAll('.incident-card--selected')).toHaveLength(2);
     // Exact totals on the buttons.
-    expect(button('Mark 5 reviewed')).toBeTruthy();
+    expect(button('Mark 5 detections reviewed')).toBeTruthy();
 
-    await act(async () => button('Dismiss 5…')!.click());
-    expect(dialog()!.textContent).toContain('Dismiss 5 violations');
+    await act(async () => button('Dismiss 5 detections…')!.click());
+    expect(dialog()!.textContent).toContain('Dismiss 5 detections');
     await chooseReason('Pipework / object');
     await act(async () => dialogButton('Dismiss 5')!.click());
     await waitFor(() => api.bulkUpdateViolations.mock.calls.length === 1);
@@ -466,10 +466,10 @@ describe('AlertsList actions go through POST /violations/bulk', () => {
     await renderList({ page: 2 });
     await waitFor(() => !!button('Dismiss 2'));
     await act(async () => (container.querySelector('.incident-card__select input') as HTMLInputElement).click());
-    expect(container.querySelector('.alerts-list__bulk-count')!.textContent).toBe('2 incidents · 5 open violations selected');
+    expect(container.querySelector('.alerts-list__bulk-count')!.textContent).toBe('2 violations · 5 open detections selected');
 
-    await act(async () => button('Mark 5 reviewed')!.click());
-    await act(async () => dialogButton('Mark 5 reviewed')!.click());
+    await act(async () => button('Mark 5 detections reviewed')!.click());
+    await act(async () => dialogButton('Mark 5 detections reviewed')!.click());
     await waitFor(() => api.bulkUpdateViolations.mock.calls.length === 1);
     expect(api.bulkUpdateViolations.mock.calls[0][0].ids).toEqual(['v-latest', 'v2', 'v3', 'x1', 'x2']);
 
@@ -486,7 +486,7 @@ describe('AlertsList actions go through POST /violations/bulk', () => {
     await renderList();
     await waitFor(() => !!container.querySelector('.alerts-list__bulk-select input'));
     await act(async () => (container.querySelector('.alerts-list__bulk-select input') as HTMLInputElement).click());
-    const link = button(`Select all ${openTotal.toLocaleString('en-US')} open violations matching these filters`)!;
+    const link = button(`Select all ${openTotal.toLocaleString('en-US')} open detections matching these filters`)!;
     expect(link).toBeTruthy();
     await act(async () => link.click());
   }
@@ -494,21 +494,21 @@ describe('AlertsList actions go through POST /violations/bulk', () => {
   it('select all matching: counts the frozen filter, states the exact total, sends filter + expected_count', async () => {
     await selectAllMatching(120);
     expect(container.querySelector('.alerts-list__bulk-count')!.textContent).toBe(
-      'All 120 open violations matching these filters selected'
+      'All 120 open detections matching these filters selected'
     );
     expect(container.querySelectorAll('.incident-card--selected')).toHaveLength(1);
 
     // The confirmation re-counts with the range frozen and status forced open.
     api.fetchIncidents.mockResolvedValueOnce(listResponse([], { total: 31, violations_total: 118 }));
-    await act(async () => button('Mark 120 reviewed')!.click());
+    await act(async () => button('Mark 120 detections reviewed')!.click());
     await waitFor(() => !!dialog());
     const countCall = api.fetchIncidents.mock.calls.at(-1)![0];
     expect(countCall).toMatchObject({ status: ['open'], limit: 1 });
     expect(countCall.until).toEqual(expect.any(String));
-    expect(dialog()!.textContent).toContain('Mark 118 violations reviewed?');
-    expect(dialog()!.textContent).toContain('118 open violations in 31 incidents');
+    expect(dialog()!.textContent).toContain('Mark 118 detections reviewed?');
+    expect(dialog()!.textContent).toContain('118 open detections in 31 violations');
 
-    await act(async () => dialogButton('Mark 118 reviewed')!.click());
+    await act(async () => dialogButton('Mark 118 detections reviewed')!.click());
     await waitFor(() => api.bulkUpdateViolations.mock.calls.length === 1);
     const sent = api.bulkUpdateViolations.mock.calls[0][0];
     expect(sent).toMatchObject({ action: 'review', expected_count: 118 });
@@ -520,7 +520,7 @@ describe('AlertsList actions go through POST /violations/bulk', () => {
   it('select all matching: a 409 asks again with the new count, changing nothing', async () => {
     await selectAllMatching(120);
     api.fetchIncidents.mockResolvedValueOnce(listResponse([], { total: 31, violations_total: 118 }));
-    await act(async () => button('Dismiss 120…')!.click());
+    await act(async () => button('Dismiss 120 detections…')!.click());
     await waitFor(() => !!dialog());
     api.bulkUpdateViolations.mockRejectedValueOnce(
       new ApiError({
@@ -542,10 +542,10 @@ describe('AlertsList actions go through POST /violations/bulk', () => {
 
   it('select all matching over the cap: actions disabled, with the reason', async () => {
     await selectAllMatching(1500);
-    const review = button('Mark 1,500 reviewed') as HTMLButtonElement;
+    const review = button('Mark 1,500 detections reviewed') as HTMLButtonElement;
     expect(review.disabled).toBe(true);
     expect(review.title).toContain('More than 1,000');
-    expect((button('Dismiss 1,500…') as HTMLButtonElement).disabled).toBe(true);
+    expect((button('Dismiss 1,500 detections…') as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('select all matching: unticking one card narrows to this page, and says so', async () => {
@@ -554,13 +554,13 @@ describe('AlertsList actions go through POST /violations/bulk', () => {
     await renderList();
     await waitFor(() => !!container.querySelector('.alerts-list__bulk-select input'));
     await act(async () => (container.querySelector('.alerts-list__bulk-select input') as HTMLInputElement).click());
-    await act(async () => button('Select all 120 open violations matching these filters')!.click());
+    await act(async () => button('Select all 120 open detections matching these filters')!.click());
     expect(container.querySelector('.alerts-list__bulk-count')!.textContent).toContain('All 120');
 
     const boxes = container.querySelectorAll('.incident-card__select input');
     await act(async () => (boxes[0] as HTMLInputElement).click());
-    expect(container.querySelector('.alerts-list__bulk-count')!.textContent).toBe('1 incident · 2 open violations selected');
-    expect(container.textContent).toContain("Now only this page's incidents are selected");
-    expect(button('Mark 2 reviewed')).toBeTruthy();
+    expect(container.querySelector('.alerts-list__bulk-count')!.textContent).toBe('1 violation · 2 open detections selected');
+    expect(container.textContent).toContain("Now only this page's violations are selected");
+    expect(button('Mark 2 detections reviewed')).toBeTruthy();
   });
 });

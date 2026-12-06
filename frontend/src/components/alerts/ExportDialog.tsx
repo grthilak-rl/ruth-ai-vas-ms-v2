@@ -150,7 +150,7 @@ export function ExportDialog({ filters, incidentIds, onClose }: ExportDialogProp
           Bulk evidence export includes identifiable imagery, so it needs an
           admin sign-in.
         </p>
-          <InlineAdminSignIn capability="export violation evidence" />
+          <InlineAdminSignIn capability="export detection snapshots" />
           <div className="export-dialog__actions">
             <button type="button" onClick={onClose}>
               Cancel
@@ -163,7 +163,7 @@ export function ExportDialog({ filters, incidentIds, onClose }: ExportDialogProp
 
   const scopeLabel =
     incidentIds && incidentIds.length > 0
-      ? `${incidentIds.length} selected incident${incidentIds.length === 1 ? '' : 's'}`
+      ? `${incidentIds.length} selected violation${incidentIds.length === 1 ? '' : 's'}`
       : 'the current filters';
 
   return (
@@ -183,7 +183,7 @@ export function ExportDialog({ filters, incidentIds, onClose }: ExportDialogProp
                 checked={scope === 'one_per_incident'}
                 onChange={() => setScope('one_per_incident')}
               />
-              One image per incident: the highest-confidence frame per incident
+              One image per violation: the highest-confidence frame per violation
               (not necessarily the latest, which the card shows)
             </label>
             <label>
@@ -193,7 +193,7 @@ export function ExportDialog({ filters, incidentIds, onClose }: ExportDialogProp
                 checked={scope === 'all'}
                 onChange={() => setScope('all')}
               />
-              Every violation
+              Every detection
             </label>
           </fieldset>
 
@@ -247,7 +247,7 @@ export function ExportDialog({ filters, incidentIds, onClose }: ExportDialogProp
                 {!preview.within_cap && (
                   <p className="export-dialog__error">
                     Too large: the limit is{' '}
-                    {preview.max_violations.toLocaleString()} violations. Narrow
+                    {preview.max_violations.toLocaleString()} images. Narrow
                     the date range, camera or type.
                   </p>
                 )}

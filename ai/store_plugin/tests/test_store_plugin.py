@@ -248,7 +248,7 @@ def load_installer():
     return module
 
 
-@pytest.mark.parametrize("name", ["hard_hat", "safety_vest", "gloves", "goggles", "harness", "no_goggles", "gloves_2", "goggles_2", "fall_pose", "geofence", "harness_3"])
+@pytest.mark.parametrize("name", ["hard_hat", "safety_vest", "gloves", "goggles", "harness", "no_goggles", "gloves_2", "goggles_2", "fall_pose", "geofence", "harness_3", "people_count"])
 def test_shipped_manifests_are_valid(name):
     """Unknown top-level keys (`diagnostics`, `_trial`) must not be rejected."""
     assert load_installer().manifest_problems(manifest(name)) == []
@@ -267,8 +267,9 @@ def test_manifest_problems_caught():
 
 def test_build_tree_layout(tmp_path):
     ie = load_installer()
-    (tmp_path / "drafts" / "pk" / "weights").mkdir(parents=True)
-    src = tmp_path / "drafts" / "pk" / "weights" / "besthardhat.pt"
+    draft = manifest("hard_hat")["draft_id"]
+    (tmp_path / "drafts" / draft / "weights").mkdir(parents=True)
+    src = tmp_path / "drafts" / draft / "weights" / "besthardhat.pt"
     src.write_bytes(b"x")
     ie.build(tmp_path, [manifest("hard_hat")], tmp_path / "out")
     d = tmp_path / "out" / "hard_hat" / "1.0.0"

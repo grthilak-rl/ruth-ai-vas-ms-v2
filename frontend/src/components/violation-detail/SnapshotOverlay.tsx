@@ -288,7 +288,7 @@ export function SnapshotOverlay({
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `violation-${violationId}-annotated.jpg`;
+      link.download = `detection-${violationId}-annotated.jpg`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -345,7 +345,7 @@ export function SnapshotOverlay({
       ) : (
         <div className="snapshot-overlay__controls">
           <span className="snapshot-overlay__no-boxes">
-            No detection regions recorded for this violation
+            No boxes recorded for this detection
           </span>
           {extraControls && <div className="snapshot-overlay__actions">{extraControls}</div>}
         </div>

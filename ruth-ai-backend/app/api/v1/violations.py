@@ -57,7 +57,7 @@ from app.services.false_positive_export import (
     is_false_alarm,
 )
 from app.services.frame_thumbnails import render_thumbnail
-from app.services.incidents import group_incidents
+from app.services.incidents import load_grouping_rule
 from app.services.violation_labels import ViolationLabeler
 from app.services.violation_severity import SEVERITY_LEVELS
 from app.models.confidence_levels import CONFIDENCE_LEVELS, confidence_condition
@@ -754,11 +754,7 @@ async def list_incidents(
         confidences=confidence,
     )
     rows = (await db.execute(light)).all()
-    incidents = group_incidents(
-        rows,
-        gap=timedelta(minutes=settings.incident_gap_minutes),
-        max_span=timedelta(minutes=settings.incident_max_span_minutes),
-    )
+    incidents = (await load_grouping_rule(db)).group(rows)
     page = incidents[offset : offset + limit]
 
     # The same filters without status: what the status filter hides

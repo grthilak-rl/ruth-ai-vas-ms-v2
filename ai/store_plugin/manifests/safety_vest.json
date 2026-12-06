@@ -3,6 +3,7 @@
   "model_id": "safety_vest",
   "display_name": "Safety Vest",
   "weights": "bestvest.pt",
+  "draft_id": "ea752a83-d69a-4cd8-98ac-edb0799a1140",
   "task": "detect",
   "imgsz": 1280,
   "classes": {"0": "no-vest", "1": "vest"},

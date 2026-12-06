@@ -444,7 +444,7 @@ def _fake_checkpoint(path, task, names):
 @pytest.mark.parametrize("task, ok", [("pose", True), ("detect", False)])
 def test_check_matches_weights_task(ie, tmp_path, capsys, task, ok):
     m = manifest()
-    w = tmp_path / "drafts" / "pk" / "weights"
+    w = tmp_path / "drafts" / m["draft_id"] / "weights"
     w.mkdir(parents=True)
     _fake_checkpoint(w / m["weights"], task, {0: "person"})
     mpath = tmp_path / "fall_pose.json"
@@ -458,8 +458,8 @@ def test_check_matches_weights_task(ie, tmp_path, capsys, task, ok):
 
 def test_build_tree_for_pose(ie, tmp_path):
     m = manifest()
-    (tmp_path / "drafts" / "pk" / "weights").mkdir(parents=True)
-    (tmp_path / "drafts" / "pk" / "weights" / m["weights"]).write_bytes(b"x")
+    (tmp_path / "drafts" / m["draft_id"] / "weights").mkdir(parents=True)
+    (tmp_path / "drafts" / m["draft_id"] / "weights" / m["weights"]).write_bytes(b"x")
     ie.build(tmp_path, [m], tmp_path / "out")
     d = tmp_path / "out" / "fall_pose" / "1.0.0"
     contract = json.loads(d.joinpath("model.yaml").read_text().split("\n", 1)[1])

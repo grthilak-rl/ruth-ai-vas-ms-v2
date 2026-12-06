@@ -18,10 +18,10 @@ export function ViolationNotFound() {
     <div className="violation-not-found">
       <div className="violation-not-found__content">
         <h1 className="violation-not-found__title">
-          Violation Not Found
+          Detection Not Found
         </h1>
         <p className="violation-not-found__message">
-          This violation may have been removed or the link is incorrect.
+          This detection may have been removed or the link is incorrect.
         </p>
         <Link to={alertsListPath()} className="violation-not-found__link">
           Back to Violations

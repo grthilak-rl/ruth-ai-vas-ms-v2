@@ -4,7 +4,7 @@
  * Operational analytics and summary dashboards.
  *
  * Per analytics-design.md:
- * - Executive Summary cards (Detection Rate, Response Time, Coverage, Health)
+ * - Executive Summary cards (Violation Rate, Response Time, Coverage, Health)
  * - Dashboard summary with time range selector
  * - KPI cards (Total, Open, Reviewed, Dismissed, Resolved, Active Cameras)
  * - Violations Over Time chart
@@ -305,6 +305,7 @@ function AnalyticsPageContent({ period }: { period?: { from: Date; to: Date } })
               <h2 className="analytics-page__chart-title">By Status</h2>
               <StatusDistributionChart
                 byStatus={data.by_status}
+                total={data.totals.violations_total}
                 isLoading={isLoading}
               />
             </div>

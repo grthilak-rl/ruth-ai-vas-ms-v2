@@ -215,13 +215,13 @@ export function CameraFullscreenPage({
         {/* Today's Violations */}
         <div className="camera-fullscreen-page__info-section">
           <div className="camera-fullscreen-page__violations-header">
-            <h3 className="camera-fullscreen-page__info-title">TODAY'S VIOLATIONS (0)</h3>
+            <h3 className="camera-fullscreen-page__info-title">TODAY'S VIOLATION DETECTIONS (0)</h3>
             <a href="/alerts" className="camera-fullscreen-page__view-all" target="_blank">
               View All →
             </a>
           </div>
           <div className="camera-fullscreen-page__info-content">
-            <p className="camera-fullscreen-page__no-violations">No violations detected today</p>
+            <p className="camera-fullscreen-page__no-violations">No violation detections today</p>
           </div>
         </div>
       </div>

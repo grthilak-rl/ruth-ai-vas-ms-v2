@@ -48,7 +48,7 @@ export function GalleryPicker({ request, excluded, onExclude, onReset, disabled 
         </span>
       </div>
       <p className="customer-report__hint">
-        Remove any image that should not go to the customer; the next incident takes its place.
+        Remove any image that should not go to the customer; the next violation takes its place.
         For an exemption (e.g. a turban instead of a hard hat), open it and dismiss it as
         “Exempt / not required” so it is not counted either.
       </p>
@@ -60,7 +60,7 @@ export function GalleryPicker({ request, excluded, onExclude, onReset, disabled 
       )}
       {preview.isLoading && <p className="customer-report__muted">Choosing evidence…</p>}
       {!preview.isLoading && items.length === 0 && !preview.isError && (
-        <p className="customer-report__muted">No incidents in this period.</p>
+        <p className="customer-report__muted">No violations in this period.</p>
       )}
 
       <ul className={`gallery-picker__grid ${preview.isFetching ? 'gallery-picker__grid--busy' : ''}`}>

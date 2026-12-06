@@ -3,6 +3,7 @@
   "model_id": "no_goggles",
   "display_name": "No Goggles",
   "weights": "nogoggles.pt",
+  "draft_id": "3e65201f-834f-4211-895f-c9f852ca827e",
   "task": "detect",
   "imgsz": 640,
   "classes": {"0": "no-goggles"},

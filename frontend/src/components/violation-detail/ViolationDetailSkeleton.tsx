@@ -12,7 +12,7 @@ export function ViolationDetailSkeleton() {
       {/* Back navigation */}
       <nav className="violation-detail-skeleton__nav">
         <Link to="/alerts" className="violation-detail-skeleton__back">
-          ← Back to Alerts
+          ← Back to Violations
         </Link>
       </nav>
 

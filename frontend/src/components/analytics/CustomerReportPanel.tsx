@@ -36,7 +36,7 @@ import './CustomerReportPanel.css';
 
 const POLL_MS = 1000;
 const MODE_LABELS: Record<ReportMode, string> = {
-  all: 'All incidents',
+  all: 'All violations',
   verified: 'Verified only',
 };
 const PRESET_LABELS: Record<ReportPreset, string> = {
@@ -98,7 +98,7 @@ export function CustomerReportPanel() {
       <section className="customer-report">
         <p className="customer-report__intro">
           A customer-ready PDF: executive summary, areas, trends, evidence images,
-          recommendations and the incident list. It includes images of workers, so it needs an
+          recommendations and the violation list. It includes images of workers, so it needs an
           admin sign-in.
         </p>
         <InlineAdminSignIn capability="generate customer reports" expired={expired} />
@@ -273,8 +273,8 @@ function ReportForm({ defaults }: { defaults: CustomerReportDefaults }) {
     <section className="customer-report">
       <p className="customer-report__intro">
         A customer-ready PDF: executive summary, areas at a glance, trends, where and when,
-        evidence images, recommendations and the incident list. Counts incidents (repeated
-        detections grouped), not raw detections.
+        evidence images, recommendations and the violation list. Counts violations (repeated
+        detections grouped), not individual detections.
       </p>
 
       <div className="customer-report__grid">
@@ -380,7 +380,7 @@ function ReportForm({ defaults }: { defaults: CustomerReportDefaults }) {
               <input type="radio" name="report-mode" checked={mode === 'all'}
                 onChange={() => setMode('all')} />
               <span>
-                <strong>All incidents</strong>, excluding those an operator dismissed
+                <strong>All violations</strong>, excluding those an operator dismissed
                 <small>Recommended. Dismissed means a false alarm, duplicate or exemption.</small>
               </span>
             </label>
@@ -388,7 +388,7 @@ function ReportForm({ defaults }: { defaults: CustomerReportDefaults }) {
               <input type="radio" name="report-mode" checked={mode === 'verified'}
                 onChange={() => setMode('verified')} />
               <span>
-                <strong>Verified only</strong>: incidents an operator reviewed or resolved
+                <strong>Verified only</strong>: violations an operator reviewed or resolved
                 <small>Labelled as such on every page of the report.</small>
               </span>
             </label>
@@ -399,7 +399,7 @@ function ReportForm({ defaults }: { defaults: CustomerReportDefaults }) {
             <label className="customer-report__choice">
               <input type="checkbox" checked={gallery} onChange={(e) => setGallery(e.target.checked)} />
               <span>
-                Include images of the most significant incidents
+                Include images of the most significant violations
                 <small>Cropped frames the AI analysed. They show workers.</small>
               </span>
             </label>
@@ -488,7 +488,7 @@ function JobStatus({
   if (job.status === 'ready') {
     return (
       <div className="customer-report__message customer-report__message--success">
-        Report ready: {job.filename} ({formatBytes(job.size_bytes)}, {job.incidents ?? 0} incidents).
+        Report ready: {job.filename} ({formatBytes(job.size_bytes)}, {job.incidents ?? 0} violations).
         Your download should start automatically.{' '}
         <button type="button" className="customer-report__link" onClick={onDownload}>
           Download again
@@ -551,7 +551,7 @@ function RecentReports({
                 <th>By</th>
                 <th>Period</th>
                 <th>Counting</th>
-                <th className="customer-report__num">Incidents</th>
+                <th className="customer-report__num">Violations</th>
                 <th className="customer-report__num">Size</th>
                 <th>Status</th>
                 <th aria-label="Actions" />
@@ -587,7 +587,7 @@ function RecentReports({
                     {r.status === 'expired' && <span className="customer-report__muted">Expired</span>}
                     {r.status === 'ready' && r.dismissed_since > 0 && (
                       <span className="customer-report__stale"
-                        title="These violations were dismissed after the report was built, so it still counts them. Regenerate to update it.">
+                        title="These detections were dismissed after the report was built, so it still counts them. Regenerate to update it.">
                         {r.dismissed_since} dismissed since built
                       </span>
                     )}

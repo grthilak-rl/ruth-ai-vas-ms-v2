@@ -39,13 +39,13 @@ interface ChatPanelProps {
  * - Optional SQL display for transparency
  *
  * Example questions:
- * - "How many violations are there?"
- * - "Show me open violations"
+ * - "How many detections are there?"
+ * - "Show me open detections"
  * - "List all devices"
  */
 export function ChatPanel({
   showSql = false,
-  placeholder = 'Ask about violations, cameras, events...',
+  placeholder = 'Ask about detections, cameras, events...',
   title,
 }: ChatPanelProps) {
   const { assistantName } = useBrand();
@@ -166,22 +166,22 @@ export function ChatPanel({
           <div className="chat-panel__empty">
             <p className="chat-panel__empty-title">Ask me anything</p>
             <p className="chat-panel__empty-hint">
-              I can help you find information about violations, cameras, and events.
+              I can help you find information about detections, cameras, and events.
             </p>
             <div className="chat-panel__examples">
               <button
                 type="button"
                 className="chat-panel__example"
-                onClick={() => setInput('How many violations are there?')}
+                onClick={() => setInput('How many detections are there?')}
               >
-                How many violations?
+                How many detections?
               </button>
               <button
                 type="button"
                 className="chat-panel__example"
-                onClick={() => setInput('Show me open violations')}
+                onClick={() => setInput('Show me open detections')}
               >
-                Open violations
+                Open detections
               </button>
               <button
                 type="button"

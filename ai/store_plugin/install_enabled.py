@@ -9,6 +9,11 @@ Builds ``<store>/enabled/<model_id>/1.0.0/`` for each manifest given:
     inference.py          copy of ai/store_plugin/inference.py
     weights/<file>        hardlink to the uploaded draft (same filesystem)
 
+Each manifest names its draft: ``draft_id`` is the model store draft's id
+(``model_store_models.id``, the folder under ``drafts/``), and the weights
+are ``drafts/<draft_id>/weights/<weights>``. Looked up by id, never by
+filename, so two drafts that both uploaded ``best.pt`` cannot be confused.
+
 The tree is built under ``staging/`` and swapped in for ``enabled/`` in one
 rename; the previous tree is kept as ``state/enabled-previous-<ts>/`` for
 rollback. The store runtime only sees the new tree after it is restarted
@@ -46,6 +51,7 @@ HERE = Path(__file__).resolve().parent
 PLUGIN = HERE / "inference.py"
 VERSION = "1.0.0"
 MODEL_ID_RE = re.compile(r"^[a-z][a-z0-9_]{2,47}$")
+DRAFT_ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 RESERVED = {
     "fall_detection", "ppe_detection", "geo_fencing", "tank_overflow_monitoring",
     "chane_tank_monitor", "chane_tank_overflow", "helmet_detection",
@@ -149,6 +155,8 @@ def manifest_problems(manifest: Dict[str, Any]) -> List[str]:
         p.append(f"model_id {model_id!r} must match {MODEL_ID_RE.pattern}")
     if model_id in RESERVED:
         p.append(f"model_id {model_id!r} is a built-in id")
+    if not DRAFT_ID_RE.match(str(manifest.get("draft_id", ""))):
+        p.append("draft_id must be the model store draft's id (a lowercase UUID)")
     task = manifest.get("task")
     if task not in TASKS:
         p.append(f"task must be one of {sorted(TASKS)}")
@@ -162,8 +170,15 @@ def manifest_problems(manifest: Dict[str, Any]) -> List[str]:
         p.append("classes must be a non-empty {id: name} map")
         classes = {}
     names = set(classes.values())
+    count = manifest.get("count")
     rules = manifest.get("rules")
-    if not isinstance(rules, list) or not rules:
+    if count is not None:
+        p.extend(_count_problems(count, task, names))
+        # Count-only: a counting model never raises a violation.
+        if rules != []:
+            p.append("a count model's rules must be an empty list (count-only: no violations)")
+        rules = []
+    elif not isinstance(rules, list) or not rules:
         p.append("rules must be a non-empty list")
         rules = []
     ids = set()
@@ -236,6 +251,10 @@ def manifest_problems(manifest: Dict[str, Any]) -> List[str]:
                     unused = {c for r in rules for c in r.get("classes", [])} - set(wanted)
                     if unused:
                         p.append(f"predict.classes leaves out {sorted(unused)}, which rules need")
+                    if isinstance(count, dict) and isinstance(count.get("classes"), list):
+                        uncounted = set(count["classes"]) - set(wanted)
+                        if uncounted:
+                            p.append(f"predict.classes leaves out {sorted(uncounted)}, which count needs")
     # Optional, any task: the backend opens a violation only after the
     # rule has held for this long (a miss resets the clock). Absent = 0.
     persistence = manifest.get("persistence")
@@ -243,6 +262,24 @@ def manifest_problems(manifest: Dict[str, Any]) -> List[str]:
         seconds = persistence.get("min_seconds") if isinstance(persistence, dict) else None
         if not _is_number(seconds) or not 0 <= seconds <= MAX_PERSISTENCE_SECONDS:
             p.append(f"persistence.min_seconds must be a number in [0, {MAX_PERSISTENCE_SECONDS}]")
+    return p
+
+
+def _count_problems(count: Any, task: Any, names: set) -> List[str]:
+    """The optional ``count`` block: count-only detection models."""
+    if task != "detect":
+        return ["count is for detect models"]
+    if not isinstance(count, dict) or not set(count) <= {"classes", "min_confidence"}:
+        return ["count must be an object with classes and min_confidence"]
+    p: List[str] = []
+    wanted = count.get("classes")
+    if not isinstance(wanted, list) or not wanted:
+        p.append("count.classes must be a non-empty list of class names")
+    elif set(wanted) - names:
+        p.append(f"count.classes {sorted(set(wanted) - names)} not in the model's classes")
+    conf = count.get("min_confidence")
+    if not _is_number(conf) or not 0 < conf <= 1:
+        p.append("count.min_confidence must be in (0, 1]")
     return p
 
 
@@ -323,6 +360,8 @@ def model_yaml(manifest: Dict[str, Any]) -> str:
         "description": (
             "Uploaded model (model store), generic pose plugin"
             if manifest.get("task") == "pose"
+            else "Uploaded model (model store), generic detection plugin, count only"
+            if manifest.get("count") is not None
             else "Uploaded model (model store), generic detection plugin"
         ),
         "author": "model store",
@@ -357,11 +396,14 @@ def model_yaml(manifest: Dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 
 
-def find_draft_weights(store: Path, filename: str) -> Path:
-    matches = sorted((store / "drafts").glob(f"*/weights/{filename}"))
-    if len(matches) != 1:
-        raise SystemExit(f"expected exactly one uploaded {filename} under drafts/, found {len(matches)}")
-    return matches[0]
+def find_draft_weights(store: Path, draft_id: str, filename: str) -> Path:
+    """``drafts/<draft_id>/weights/<filename>``: by draft id, never by filename alone."""
+    if not DRAFT_ID_RE.match(str(draft_id)) or Path(filename).name != filename:
+        raise SystemExit(f"bad draft_id {draft_id!r} or weights {filename!r}")
+    path = store / "drafts" / draft_id / "weights" / filename
+    if not path.is_file() or path.is_symlink():
+        raise SystemExit(f"draft {draft_id} has no uploaded weights/{filename}")
+    return path
 
 
 def _own(path: Path, mode: int) -> None:
@@ -378,7 +420,7 @@ def build(store: Path, manifests: List[Dict[str, Any]], tree: Path) -> None:
         (version_dir / "weights").mkdir(parents=True)
         for d in (version_dir.parent, version_dir, version_dir / "weights"):
             _own(d, 0o750)
-        src = find_draft_weights(store, manifest["weights"])
+        src = find_draft_weights(store, manifest["draft_id"], manifest["weights"])
         dst = version_dir / "weights" / manifest["weights"]
         os.link(src, dst)  # hardlink: the runtime rejects symlinks leaving the dir
         (version_dir / "store_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -401,7 +443,7 @@ def main(argv: List[str]) -> int:
         manifest = json.loads(path.read_text())
         problems = manifest_problems(manifest)
         if not problems:
-            weights = find_draft_weights(store, manifest["weights"])
+            weights = find_draft_weights(store, manifest["draft_id"], manifest["weights"])
             info = weights_info(weights)
             if info["task"] != manifest["task"]:
                 problems.append(f"weights task is {info['task']!r}, manifest says {manifest['task']!r}")
@@ -416,8 +458,10 @@ def main(argv: List[str]) -> int:
             failed = True
             print(f"FAIL {path}:\n  - " + "\n  - ".join(problems))
         else:
-            print(f"ok   {path}: {manifest['model_id']} ({manifest['weights']}, imgsz {manifest['imgsz']}, "
-                  f"{len(manifest['rules'])} rule(s))")
+            what = (f"count {manifest['count']['classes']} at {manifest['count']['min_confidence']}"
+                    if manifest.get("count") is not None else f"{len(manifest['rules'])} rule(s)")
+            print(f"ok   {path}: {manifest['model_id']} (draft {manifest['draft_id']}, {manifest['weights']}, "
+                  f"imgsz {manifest['imgsz']}, {what})")
             manifests.append(manifest)
     if failed:
         return 1

@@ -52,6 +52,18 @@ class AnalyticsTotals(BaseModel):
     )
     cameras_active: int = Field(default=0, description="Active cameras count")
     cameras_total: int = Field(default=0, description="Total cameras count")
+    # violations_* count violations: detections grouped by the site rule
+    # (incidents.GroupingRule), as on the Violations page and in reports.
+    # A status count groups that status's detections alone, as the page's
+    # status filter does. detections_* are the raw rows behind them.
+    detections_total: int = Field(default=0, description="Detections (raw records) in range")
+    detections_open: int = Field(default=0, description="Open detections")
+    detections_reviewed: int = Field(default=0, description="Reviewed detections")
+    detections_dismissed: int = Field(default=0, description="Dismissed detections")
+    detections_resolved: int = Field(default=0, description="Resolved detections")
+    detections_per_camera_hour: float | None = Field(
+        default=None, description="Detections per monitored camera-hour; null when not monitored"
+    )
 
 
 class AnalyticsComparison(BaseModel):
@@ -75,6 +87,7 @@ class CameraBreakdown(BaseModel):
     violations_reviewed: int = Field(default=0, description="Reviewed violations")
     violations_dismissed: int = Field(default=0, description="Dismissed violations")
     violations_resolved: int = Field(default=0, description="Resolved violations")
+    detections_total: int = Field(default=0, description="Detections behind them")
 
 
 class TypeBreakdown(BaseModel):
@@ -94,6 +107,7 @@ class TypeBreakdown(BaseModel):
     )
     count: int = Field(..., description="Number of violations")
     percentage: float = Field(..., description="Percentage of total (0-100)")
+    detections: int | None = Field(default=None, description="Detections behind them")
 
 
 class StatusBreakdown(BaseModel):
@@ -102,6 +116,7 @@ class StatusBreakdown(BaseModel):
     status: str = Field(..., description="Violation status")
     count: int = Field(..., description="Number of violations")
     percentage: float = Field(..., description="Percentage of total (0-100)")
+    detections: int | None = Field(default=None, description="Detections behind them")
 
 
 class TimeSeriesBucket(BaseModel):
@@ -109,6 +124,7 @@ class TimeSeriesBucket(BaseModel):
 
     bucket: datetime = Field(..., description="Time bucket timestamp")
     total: int = Field(default=0, description="Total violations in this bucket")
+    detections: int = Field(default=0, description="Detections in this bucket")
     by_type: dict[str, int] = Field(
         default_factory=dict, description="Breakdown by type"
     )
@@ -148,6 +164,7 @@ class ViolationTrendBucket(BaseModel):
 
     bucket: datetime = Field(..., description="Time bucket timestamp")
     total: int = Field(default=0, description="Total violations in this bucket")
+    detections: int = Field(default=0, description="Detections in this bucket")
     by_type: dict[str, int] = Field(
         default_factory=dict, description="Breakdown by type"
     )
@@ -186,6 +203,7 @@ class DeviceAnalytics(BaseModel):
     last_violation_at: datetime | None = Field(
         None, description="Timestamp of last violation"
     )
+    detections_total: int = Field(default=0, description="Detections behind them")
     monitored_hours: float = Field(default=0.0, description="Hours this camera ran inference in the period")
     violations_per_camera_hour: float | None = Field(
         default=None, description="Violations per monitored camera-hour; null when not monitored"
@@ -196,6 +214,7 @@ class DeviceStatusSummary(BaseModel):
     """Overall device status summary."""
 
     total_violations: int = Field(default=0, description="Total violations")
+    total_detections: int = Field(default=0, description="Detections behind them")
     total_cameras: int = Field(default=0, description="Total cameras")
     active_cameras: int = Field(default=0, description="Active cameras")
     monitored_camera_hours: float = Field(default=0.0, description="Monitored camera-hours in the period")

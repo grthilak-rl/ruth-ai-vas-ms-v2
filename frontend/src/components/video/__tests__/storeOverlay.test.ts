@@ -5,9 +5,11 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  COUNT_STALE_MS,
   NO_STORE_OVERLAYS,
   STORE_OBJECT_COLOR,
   STORE_VIOLATION_COLOR,
+  countBadges,
   drawStoreDetections,
   storeOverlaysFrom,
 } from '../../../services/storeOverlay';
@@ -100,5 +102,84 @@ describe('drawing', () => {
       ['set fillStyle', '#ffffff'],
       ['fillText', 'Hard Hat · no-hardhat 83%', 204, 18],
     ]);
+  });
+});
+
+// --- count-only models (people_count) ---------------------------------------
+
+function peopleCount(count: number, age_ms = 100): DetectionEntry {
+  return {
+    ...entry('people_count', {
+      violation_detected: false,
+      detections: [],
+      count,
+      objects: Array.from({ length: count }, (_, i) => ({
+        bbox: [100 + i * 200, 100, 160 + i * 200, 300],
+        confidence: 0.876,
+        class_name: 'person',
+        violation: false,
+      })),
+      metadata: { source: 'store', display_name: 'People count', model_id: 'people_count' },
+    }),
+    age_ms,
+  } as DetectionEntry;
+}
+
+describe('count-only overlays', () => {
+  it('carry the count and age; every other store model has count null', () => {
+    const out = storeOverlaysFrom([HARD_HAT, peopleCount(3, 250)]);
+    expect(out.map((o) => [o.modelId, o.count, o.ageMs])).toEqual([
+      ['hard_hat', null, 100],
+      ['people_count', 3, 250],
+    ]);
+  });
+
+  it('a count of zero is a count, not "no count"', () => {
+    expect(storeOverlaysFrom([peopleCount(0)])[0].count).toBe(0);
+  });
+
+  it('label boxes with class and confidence only, in the object blue', () => {
+    const { ctx, calls } = recordingContext();
+    drawStoreDetections(ctx, storeOverlaysFrom([peopleCount(1)]), 640, 360);
+    expect(calls.filter((c) => c[0] === 'fillText')).toEqual([['fillText', 'person 88%', 54, 45]]);
+    expect(calls).toContainEqual(['set strokeStyle', STORE_OBJECT_COLOR]);
+    expect(calls).not.toContainEqual(['set strokeStyle', STORE_VIOLATION_COLOR]);
+  });
+
+  it('other models keep the full "<model> · <class>" label', () => {
+    const { ctx, calls } = recordingContext();
+    drawStoreDetections(ctx, storeOverlaysFrom([HARD_HAT, peopleCount(1)]), 640, 360);
+    const texts = calls.filter((c) => c[0] === 'fillText').map((c) => c[1]);
+    expect(texts).toEqual(['Hard Hat · hardhat 91%', 'Hard Hat · no-hardhat 83%', 'person 88%']);
+  });
+});
+
+describe('count badges', () => {
+  const NOW = 1_000_000;
+
+  it('one badge per counting model, none for the rest', () => {
+    expect(countBadges(storeOverlaysFrom([HARD_HAT, VEST_EMPTY]), NOW, NOW)).toEqual([]);
+    expect(countBadges(storeOverlaysFrom([HARD_HAT, peopleCount(4)]), NOW, NOW)).toEqual([
+      { modelId: 'people_count', displayName: 'People count', text: '4' },
+    ]);
+  });
+
+  it('shows the number up to 3 s old, "—" after', () => {
+    const fresh = storeOverlaysFrom([peopleCount(2, COUNT_STALE_MS)]);
+    expect(countBadges(fresh, NOW, NOW)[0].text).toBe('2');
+    const old = storeOverlaysFrom([peopleCount(2, COUNT_STALE_MS + 1)]);
+    expect(countBadges(old, NOW, NOW)[0].text).toBe('—');
+  });
+
+  it('goes stale when polling stops, even though age_ms froze young', () => {
+    const o = storeOverlaysFrom([peopleCount(5, 200)]);
+    expect(countBadges(o, NOW, NOW + 2_800)[0].text).toBe('5');
+    expect(countBadges(o, NOW, NOW + 2_801)[0].text).toBe('—');
+  });
+
+  it('an unknown arrival time is stale, never live', () => {
+    const o = storeOverlaysFrom([peopleCount(5)]);
+    expect(countBadges(o, 0, NOW)[0].text).toBe('—');
+    expect(countBadges(o, Number.NaN, NOW)[0].text).toBe('—');
   });
 });

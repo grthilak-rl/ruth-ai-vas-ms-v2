@@ -40,7 +40,7 @@ from app.services.false_positive_export import (
     EVIDENCE_SCENE_SNAPSHOT,
     ExportItem,
 )
-from app.services.incidents import group_incidents
+from app.services.incidents import load_grouping_rule
 from app.services.violation_export import (
     CHUNK,
     ExportOptions,
@@ -171,11 +171,7 @@ async def resolve_plan(
     # image per incident. Regrouped from the same filters with the same gap
     # and span as the page, so the keys match what they clicked.
     if options.incident_ids or options.scope == "one_per_incident":
-        incidents = group_incidents(
-            violations,
-            gap=timedelta(minutes=get_settings().incident_gap_minutes),
-            max_span=timedelta(minutes=get_settings().incident_max_span_minutes),
-        )
+        incidents = (await load_grouping_rule(db)).group(violations)
         key_of: dict[uuid.UUID, str] = {}
         for incident in incidents:
             for member in incident.members:
@@ -190,7 +186,7 @@ async def resolve_plan(
                 # page and the request, say so rather than exporting a
                 # different set than was selected.
                 raise ValueError(
-                    f"{len(missing)} selected incident(s) do not match the "
+                    f"{len(missing)} selected violation(s) do not match the "
                     f"filters supplied; reload the list and try again"
                 )
             plans = [p for p in plans if key_of.get(p.item.violation_id) in wanted]

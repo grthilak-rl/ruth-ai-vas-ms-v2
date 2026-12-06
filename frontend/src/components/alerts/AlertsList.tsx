@@ -70,7 +70,7 @@ function describe(incident: Incident): string {
 
 function filterMessage(target: Extract<Target, { kind: 'filter' }>): string {
   const asOf = new Date(target.filter.until).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  return `Every open violation matching the current filters, up to ${asOf}: ${plural(target.expected, 'open violation')} in ${plural(target.incidents, 'incident')}. Violations arriving after that are not included.`;
+  return `Every open detection matching the current filters, up to ${asOf}: ${plural(target.expected, 'open detection')} in ${plural(target.incidents, 'violation')}. Detections arriving after that are not included.`;
 }
 
 function confirmationFor(
@@ -82,7 +82,7 @@ function confirmationFor(
   const n = targetCount(target);
   return kind === 'dismiss'
     ? { kind: 'dismiss', target, cardKey, context: message }
-    : { kind: 'review', target, cardKey, title: `Mark ${plural(n, 'violation')} reviewed?`, message };
+    : { kind: 'review', target, cardKey, title: `Mark ${plural(n, 'detection')} reviewed?`, message };
 }
 
 interface AlertsListProps {
@@ -309,7 +309,7 @@ export function AlertsList({
             `The number changed while this was open, and nothing has been changed yet. ${filterMessage(retarget)}`
           );
         } else if (err instanceof ApiError && err.status === 409 && target.kind === 'filter') {
-          showToast('No open violations match these filters any more. Nothing was changed.', 'error');
+          showToast('No open detections match these filters any more. Nothing was changed.', 'error');
           clearSelection();
         } else {
           const message = err instanceof Error ? err.message : "Couldn't save. Please try again.";
@@ -344,7 +344,7 @@ export function AlertsList({
             'dismiss',
             target,
             incident.incident_id,
-            `One violation at ${new Date(violation.timestamp).toLocaleTimeString('en-US')}: ${describe(incident)}`
+            `One detection at ${new Date(violation.timestamp).toLocaleTimeString('en-US')}: ${describe(incident)}`
           )
         );
       } else {
@@ -357,7 +357,7 @@ export function AlertsList({
   const handleBulk = useCallback(
     async (action: IncidentAction) => {
       if (!allMatching) {
-        const message = `${plural(selectedIds.length, 'open violation')} in ${plural(selectedIncidentIds.length, 'selected incident')}.`;
+        const message = `${plural(selectedIds.length, 'open detection')} in ${plural(selectedIncidentIds.length, 'selected violation')}.`;
         setDialog(confirmationFor(action, { kind: 'ids', ids: selectedIds }, null, message));
         return;
       }
@@ -370,11 +370,11 @@ export function AlertsList({
         // Status is forced open here, so every counted violation is open.
         const n = counted.violations_total;
         if (n === 0) {
-          showToast('No open violations match these filters any more.', 'error');
+          showToast('No open detections match these filters any more.', 'error');
           clearSelection();
         } else if (n > BULK_LIMIT) {
           showToast(
-            `${plural(n, 'open violation')} match; at most ${BULK_LIMIT.toLocaleString('en-US')} can be changed at once. Narrow the filters.`,
+            `${plural(n, 'open detection')} match; at most ${BULK_LIMIT.toLocaleString('en-US')} can be changed at once. Narrow the filters.`,
             'error'
           );
         } else {
@@ -382,7 +382,7 @@ export function AlertsList({
           setDialog(confirmationFor(action, target, null, filterMessage(target)));
         }
       } catch (err) {
-        showToast(err instanceof Error ? err.message : "Couldn't count the matching violations.", 'error');
+        showToast(err instanceof Error ? err.message : "Couldn't count the matching detections.", 'error');
       } finally {
         setPending((prev) => {
           const rest = { ...prev };
@@ -460,9 +460,9 @@ export function AlertsList({
   const actionCount = allMatching ? (openMatching ?? 0) : selectedIds.length;
   const actionsDisabled = !!pending.__bulk__ || actionCount === 0 || overLimit;
   const actionsTitle = overLimit
-    ? `More than ${BULK_LIMIT.toLocaleString('en-US')} open violations match. Narrow the filters to act on them together.`
+    ? `More than ${BULK_LIMIT.toLocaleString('en-US')} open detections match. Narrow the filters to act on them together.`
     : actionCount === 0
-      ? 'The selected incidents have no open violations'
+      ? 'The selected violations have no open detections'
       : undefined;
   const moreToSelect =
     !allMatching && pageAllSelected && openMatching !== undefined && openMatching > selectedIds.length;
@@ -486,8 +486,8 @@ export function AlertsList({
           <>
             <span className="alerts-list__bulk-count" aria-live="polite">
               {allMatching
-                ? `All ${plural(openMatching ?? 0, 'open violation')} matching these filters selected`
-                : `${plural(selectedIncidentIds.length, 'incident')} · ${plural(selectedIds.length, 'open violation')} selected`}
+                ? `All ${plural(openMatching ?? 0, 'open detection')} matching these filters selected`
+                : `${plural(selectedIncidentIds.length, 'violation')} · ${plural(selectedIds.length, 'open detection')} selected`}
             </span>
             <button
               type="button"
@@ -496,7 +496,7 @@ export function AlertsList({
               disabled={actionsDisabled}
               title={actionsTitle}
             >
-              Mark {actionCount.toLocaleString('en-US')} reviewed
+              Mark {plural(actionCount, 'detection')} reviewed
             </button>
             <button
               type="button"
@@ -505,7 +505,7 @@ export function AlertsList({
               disabled={actionsDisabled}
               title={actionsTitle}
             >
-              Dismiss {actionCount.toLocaleString('en-US')}…
+              Dismiss {plural(actionCount, 'detection')}…
             </button>
             <button
               type="button"
@@ -521,7 +521,7 @@ export function AlertsList({
         ) : (
           <>
             <span className="alerts-list__bulk-hint">
-              Select incidents to act on their open violations together
+              Select violations to act on their open detections together
             </span>
             <button
               type="button"
@@ -534,9 +534,9 @@ export function AlertsList({
         )}
         {moreToSelect && (
           <div className="alerts-list__bulk-more">
-            All open incidents on this page are selected.{' '}
+            All open violations on this page are selected.{' '}
             <button type="button" className="alerts-list__bulk-link" onClick={selectAllMatching}>
-              Select all {plural(openMatching, 'open violation')} matching these filters
+              Select all {plural(openMatching, 'open detection')} matching these filters
             </button>
             {openMatching > BULK_LIMIT && (
               <span className="alerts-list__bulk-hint">
@@ -547,7 +547,7 @@ export function AlertsList({
         )}
         {current.mode === 'ids' && current.narrowed && selectedIncidentIds.length > 0 && (
           <div className="alerts-list__bulk-more" role="status">
-            Now only this page's incidents are selected; other pages are no longer included.
+            Now only this page's violations are selected; other pages are no longer included.
           </div>
         )}
         {allMatching && (
@@ -604,8 +604,8 @@ export function AlertsList({
         onConfirm={() => dialog && void run(dialog)}
         title={dialog?.kind === 'review' ? dialog.title : undefined}
         message={dialog?.kind === 'review' ? dialog.message : undefined}
-        note="Only open violations are changed; anything already reviewed or dismissed is left as it is."
-        confirmLabel={`Mark ${(dialog ? targetCount(dialog.target) : 0).toLocaleString('en-US')} reviewed`}
+        note="Only open detections are changed; anything already reviewed or dismissed is left as it is."
+        confirmLabel={`Mark ${plural(dialog ? targetCount(dialog.target) : 0, 'detection')} reviewed`}
         pendingLabel="Saving..."
       />
 

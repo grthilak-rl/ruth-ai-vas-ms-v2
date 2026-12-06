@@ -289,7 +289,7 @@ export function CameraGridCell({
           </button>
           <span className="camera-grid-cell__violation-count">
             {violationCount !== undefined && violationCount >= 0
-              ? `${violationCount} violation${violationCount !== 1 ? 's' : ''}`
+              ? `${violationCount} violation detection${violationCount !== 1 ? 's' : ''}`
               : '--'}
           </span>
         </div>

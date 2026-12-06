@@ -55,7 +55,7 @@ export function AutoReportsCard() {
       </h2>
       <p className="admin-card__subtitle">
         When on, a customer report is built for every shift once it has ended, and appears under
-        Analytics → Export Data → Recent reports as “Auto”. Counting: all incidents excluding
+        Analytics → Export Data → Recent reports as “Auto”. Counting: all violations excluding
         dismissed ones; evidence gallery on. Nothing is built while the project is stopped or ended.
       </p>
       {s.enabled && s.enabled_at && (

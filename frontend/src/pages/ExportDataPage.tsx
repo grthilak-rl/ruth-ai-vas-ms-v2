@@ -282,7 +282,7 @@ export function ExportDataPage() {
                   onChange={() => setScopeAll(true)}
                   disabled={isExporting}
                 />
-                <span className="export-radio__text">All violations</span>
+                <span className="export-radio__text">All detections</span>
               </label>
               <label className="export-radio">
                 <input

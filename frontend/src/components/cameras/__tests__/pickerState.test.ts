@@ -247,7 +247,7 @@ describe('uploaded (model store) models in the picker', () => {
     expect(ppeOverlapWarning(available, ['ppe_detection', 'fall_detection'])).toBeNull();
     expect(ppeOverlapWarning(available, ['ppe_detection', 'forklift'])).toBeNull();
     expect(ppeOverlapWarning(available, ['ppe_detection', 'hard_hat', 'safety_vest'])).toBe(
-      'PPE Detection and Hard Hat, Safety Vest both report missing PPE: each missing item will raise two violations.'
+      'PPE Detection and Hard Hat, Safety Vest both report missing PPE: each missing item will raise two violation detections.'
     );
   });
 });

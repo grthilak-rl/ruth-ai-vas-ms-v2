@@ -275,7 +275,7 @@ class ExportService:
         ws_summary["A3"] = "Time Range:"
         ws_summary["B3"] = f"{from_time.strftime('%Y-%m-%d %H:%M')} to {to_time.strftime('%Y-%m-%d %H:%M')}"
 
-        ws_summary["A4"] = "Total Violations:"
+        ws_summary["A4"] = "Total Detections:"
         ws_summary["B4"] = len(violations)
 
         ws_summary["A5"] = "Generated:"
@@ -296,7 +296,7 @@ class ExportService:
         labeler = ViolationLabeler.current()
 
         # Violations List Sheet
-        ws_violations = wb.create_sheet("Violations")
+        ws_violations = wb.create_sheet("Detections")
 
         # Headers
         headers = ["ID", "Type", "Camera", "Status", "Confidence", "Timestamp", "Reviewed By", "Reviewed At"]
@@ -395,7 +395,7 @@ class ExportService:
         # Metadata
         meta_style = styles["Normal"]
         elements.append(Paragraph(f"<b>Time Range:</b> {from_time.strftime('%Y-%m-%d %H:%M')} to {to_time.strftime('%Y-%m-%d %H:%M')}", meta_style))
-        elements.append(Paragraph(f"<b>Total Violations:</b> {len(violations)}", meta_style))
+        elements.append(Paragraph(f"<b>Total Detections:</b> {len(violations)}", meta_style))
         elements.append(Paragraph(f"<b>Generated:</b> {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", meta_style))
         elements.append(Spacer(1, 20))
 
@@ -427,7 +427,7 @@ class ExportService:
         elements.append(PageBreak())
 
         # Violations list
-        elements.append(Paragraph("<b>Detailed Violations List</b>", styles['Heading2']))
+        elements.append(Paragraph("<b>Detailed Detections List</b>", styles['Heading2']))
         elements.append(Spacer(1, 12))
 
         # Create table
@@ -468,7 +468,7 @@ class ExportService:
 
         if len(violations) > 100:
             elements.append(Spacer(1, 12))
-            elements.append(Paragraph(f"<i>Note: Showing first 100 of {len(violations)} violations</i>", meta_style))
+            elements.append(Paragraph(f"<i>Note: Showing first 100 of {len(violations)} detections</i>", meta_style))
 
         # Build PDF
         doc.build(elements)

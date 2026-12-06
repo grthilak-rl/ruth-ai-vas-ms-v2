@@ -21,6 +21,12 @@ interface StatusDistributionChartProps {
   isLoading?: boolean;
   /** Optional callback when segment is clicked */
   onSegmentClick?: (status: string) => void;
+  /**
+   * The total to show in the middle: violations in the period. The status
+   * counts can add up to more, since a violation with mixed statuses counts
+   * under each status it has. Defaults to their sum.
+   */
+  total?: number;
 }
 
 /** Status colors matching the design system */
@@ -83,6 +89,7 @@ export function StatusDistributionChart({
   byStatus,
   isLoading = false,
   onSegmentClick,
+  total: shownTotal,
 }: StatusDistributionChartProps) {
   const [hoveredStatus, setHoveredStatus] = useState<string | null>(null);
 
@@ -175,7 +182,7 @@ export function StatusDistributionChart({
             textAnchor="middle"
             className="status-chart__center-value"
           >
-            {total}
+            {shownTotal ?? total}
           </text>
           <text
             x={cx}

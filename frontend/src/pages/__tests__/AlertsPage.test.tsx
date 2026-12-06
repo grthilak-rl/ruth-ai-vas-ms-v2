@@ -183,7 +183,7 @@ describe('Alerts page URL state', () => {
     await renderAt('/alerts?range=today');
     await waitFor(() => !!container.querySelector('.alerts-list__hidden'));
     const note = container.querySelector('.alerts-list__hidden')!;
-    expect(note.textContent).toBe('1,268 more in this period were reviewed or dismissed. Show all');
+    expect(note.textContent).toBe('1,268 more detections in this period were reviewed or dismissed. Show all');
     expect(container.querySelector('.summary-strip__statuses')!.textContent).toBe(
       '0 open · 82 reviewed · 1,186 dismissed'
     );

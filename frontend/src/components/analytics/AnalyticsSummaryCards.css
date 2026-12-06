@@ -133,3 +133,9 @@
     grid-template-columns: 1fr;
   }
 }
+
+.analytics-card__detail {
+  margin-top: 0.125rem;
+  font-size: 0.75rem;
+  color: #6b7280;
+}

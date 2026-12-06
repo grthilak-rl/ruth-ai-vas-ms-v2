@@ -3,6 +3,7 @@
   "model_id": "goggles",
   "display_name": "Goggles",
   "weights": "bestgoggles.pt",
+  "draft_id": "b4e6304c-dabd-40d7-a8ae-705da3774881",
   "task": "detect",
   "imgsz": 1280,
   "classes": {"0": "goggles", "1": "no-goggles"},

@@ -255,7 +255,7 @@ def test_recommendations_follow_the_templates():
     recs = [r.text for r in build_recommendations(run(busy_rows()))]
     assert any(t.startswith("At MW01, missing gloves accounts for") for t in recs)
     # Rounds at MW01 also qualify, but two recommendations per area is the cap.
-    assert any(t.startswith("Most of MW01's incidents (") for t in recs)
+    assert any(t.startswith("Most of MW01's violations (") for t in recs)
     assert sum("MW01" in t for t in recs) == 2
 
 
@@ -266,7 +266,7 @@ def test_recommendations_fall_back_when_nothing_stands_out():
 
 def test_camera_rule_skips_single_camera_areas():
     recs = [r.text for r in build_recommendations(run(busy_rows()))]
-    assert not any("MW02's incidents" in t for t in recs)
+    assert not any("MW02's violations" in t for t in recs)
 
 
 # --------------------------------------------------------------------------

@@ -78,7 +78,7 @@ export function ViolationDetailView({
     try {
       await acknowledgeMutation.acknowledge(violation.id);
       setToast({
-        message: 'Violation marked as reviewed',
+        message: 'Detection marked as reviewed',
         type: 'success',
         isVisible: true,
       });
@@ -107,7 +107,7 @@ export function ViolationDetailView({
         const result = await bulk({ ids: [violation.id], action: 'dismiss', dismiss_reason: reason, note });
         setIsDismissDialogOpen(false);
         if (result.updated.length === 0) {
-          setActionError('This violation was already reviewed or dismissed elsewhere.');
+          setActionError('This detection was already reviewed or dismissed elsewhere.');
           onRefetch();
           return;
         }
@@ -155,7 +155,7 @@ export function ViolationDetailView({
         update: { status: 'resolved' },
       });
       setToast({
-        message: 'Violation resolved',
+        message: 'Detection resolved',
         type: 'success',
         isVisible: true,
       });
@@ -185,7 +185,7 @@ export function ViolationDetailView({
         {/* Back navigation */}
         <nav className="violation-detail__nav">
           <Link to={alertsListPath()} className="violation-detail__back">
-            ← Back to Alerts
+            ← Back to Violations
           </Link>
         </nav>
 

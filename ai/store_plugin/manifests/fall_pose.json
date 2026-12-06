@@ -3,6 +3,7 @@
   "model_id": "fall_pose",
   "display_name": "Fall Detection",
   "weights": "yolo11l-pose.pt",
+  "draft_id": "e3d7b84d-bba0-49b6-97a9-01ad1e6363f2",
   "task": "pose",
   "imgsz": 640,
   "classes": {"0": "person"},

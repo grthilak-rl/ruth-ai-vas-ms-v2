@@ -3,6 +3,7 @@
   "model_id": "harness",
   "display_name": "Harness",
   "weights": "bestharness.pt",
+  "draft_id": "332761f2-631c-4e10-9849-b5f89606eead",
   "task": "detect",
   "imgsz": 1280,
   "classes": {"0": "harness", "1": "no harness"},

@@ -222,7 +222,17 @@ function CameraPerformanceContent({ period }: { period?: { from: Date; to: Date 
           <div className="camera-performance-summary__value">
             {data?.summary.total_violations ?? 0}
           </div>
-          <div className="camera-performance-summary__label">Total Violations</div>
+          <div className="camera-performance-summary__label">
+            Total Violations
+            {data?.summary.total_detections !== undefined && (
+              <>
+                <br />
+                <span className="camera-performance-summary__sub">
+                  {data.summary.total_detections.toLocaleString('en-US')} detections
+                </span>
+              </>
+            )}
+          </div>
         </div>
         <div className="camera-performance-summary__card">
           <div className="camera-performance-summary__value">
@@ -259,8 +269,9 @@ function CameraPerformanceContent({ period }: { period?: { from: Date; to: Date 
                 className="camera-performance-th--sortable"
                 onClick={() => handleSort('violations_total')}
               >
-                Total {renderSortIcon('violations_total')}
+                Violations {renderSortIcon('violations_total')}
               </th>
+              <th title="The individual detections those violations group">Detections</th>
               <th
                 className="camera-performance-th--sortable"
                 onClick={() => handleSort('open')}
@@ -335,6 +346,7 @@ function CameraRow({ device, isExpanded, onToggle }: CameraRowProps) {
         </td>
         <td className="camera-performance-table__name">{device.camera_name}</td>
         <td>{device.violations_total}</td>
+        <td>{device.detections_total ?? '—'}</td>
         <td className={hasOpenWarning ? 'camera-performance-td--warning' : ''}>
           {openCount}
           {hasOpenWarning && ' ⚠'}
@@ -348,7 +360,7 @@ function CameraRow({ device, isExpanded, onToggle }: CameraRowProps) {
       </tr>
       {isExpanded && (
         <tr className="camera-performance-details-row">
-          <td colSpan={10}>
+          <td colSpan={11}>
             <CameraDetailsPanel device={device} />
           </td>
         </tr>
@@ -392,7 +404,7 @@ function CameraDetailsPanel({ device }: CameraDetailsPanelProps) {
       </div>
 
       <div className="camera-details-panel__section">
-        <h4 className="camera-details-panel__title">Last Violation</h4>
+        <h4 className="camera-details-panel__title">Last detection</h4>
         <p className="camera-details-panel__text">
           {device.last_violation_at
             ? formatRelativeTime(device.last_violation_at)

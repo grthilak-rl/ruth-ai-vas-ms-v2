@@ -18,7 +18,13 @@ describe('storeOverlayFromResult', () => {
       frameWidth: 1920,
       frameHeight: 1080,
       objects: STORE_RESULT.objects,
+      count: null,
+      ageMs: 0,
     });
+  });
+
+  it('carries the count of a count-only model (short labels in bookmark view too)', () => {
+    expect(storeOverlayFromResult('people_count', { ...STORE_RESULT, count: 3 })?.count).toBe(3);
   });
 
   it('ignores results that are not store results, or have no frame size', () => {

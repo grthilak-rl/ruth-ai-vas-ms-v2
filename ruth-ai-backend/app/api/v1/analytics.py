@@ -9,11 +9,14 @@ From API Contract - Analytics APIs:
 Aligned with analytics-design.md Section 8.
 """
 
-from datetime import datetime, timedelta, timezone
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import datetime, time, timedelta, timezone
+from types import SimpleNamespace
 from typing import Literal
 
 from fastapi import APIRouter, Query, status
-from sqlalchemy import and_, case, func, literal_column, select
+from sqlalchemy import func, select
 
 from fastapi.responses import Response
 
@@ -42,8 +45,7 @@ from app.schemas import (
     ViolationTrendsResponse,
 )
 from app.services.export_service import ExportService
-from app.services.report.data import day_offset_minutes
-from app.services.shift_service import ShiftService
+from app.services.incidents import GroupingRule, Incident, load_grouping_rule
 from app.services.violation_labels import ViolationLabeler
 
 router = APIRouter(tags=["Analytics"])
@@ -122,27 +124,11 @@ async def get_analytics_summary(
         granularity=granularity,
     )
 
-    # Base filter for time range
-    time_filter = and_(
-        Violation.timestamp >= from_time,
-        Violation.timestamp < to_time,
-    )
-
-    # Count total violations in range
-    total_stmt = select(func.count()).select_from(Violation).where(time_filter)
-    result = await db.execute(total_stmt)
-    violations_total = result.scalar() or 0
-
-    # Count violations by status
-    status_counts = {}
-    for status_val in ViolationStatus:
-        stmt = (
-            select(func.count())
-            .select_from(Violation)
-            .where(and_(time_filter, Violation.status == status_val))
-        )
-        result = await db.execute(stmt)
-        status_counts[status_val.value] = result.scalar() or 0
+    # Violations are detections grouped by the site rule, exactly as on the
+    # Violations page and in reports; detections are the rows behind them.
+    rule = await load_grouping_rule(db)
+    g = _group(rule, await _detections(db, from_time, to_time))
+    violations_total = len(g.groups)
 
     # Count active cameras (with LIVE streams)
     active_cameras_stmt = (
@@ -165,277 +151,221 @@ async def get_analytics_summary(
     hours_by_camera = await monitored_hours(db, scope.project_id, from_time, to_time)
     camera_hours = round(sum(hours_by_camera.values()), 2)
 
-    # Build totals
+    detections_by_status = Counter(_status(r) for r in g.rows)
     totals = AnalyticsTotals(
         violations_total=violations_total,
-        violations_open=status_counts.get("open", 0),
-        violations_reviewed=status_counts.get("reviewed", 0),
-        violations_dismissed=status_counts.get("dismissed", 0),
-        violations_resolved=status_counts.get("resolved", 0),
+        violations_open=len(g.by_status["open"]),
+        violations_reviewed=len(g.by_status["reviewed"]),
+        violations_dismissed=len(g.by_status["dismissed"]),
+        violations_resolved=len(g.by_status["resolved"]),
+        detections_total=len(g.rows),
+        detections_open=detections_by_status["open"],
+        detections_reviewed=detections_by_status["reviewed"],
+        detections_dismissed=detections_by_status["dismissed"],
+        detections_resolved=detections_by_status["resolved"],
         cameras_active=cameras_active,
         cameras_total=cameras_total,
         monitored_camera_hours=camera_hours,
         violations_per_camera_hour=per_camera_hour(violations_total, camera_hours),
+        detections_per_camera_hour=per_camera_hour(len(g.rows), camera_hours),
     )
 
-    # Comparison to previous period
-    comparison = await _compute_comparison(db, from_time, to_time, violations_total)
-
-    # Per-camera breakdown
-    by_camera = await _get_camera_breakdown(db, time_filter)
-
-    # Per-type breakdown
-    by_type = await _get_type_breakdown(db, time_filter, violations_total)
-
-    # Per-status breakdown
-    by_status = await _get_status_breakdown(db, time_filter, violations_total)
-
-    # Time series
-    time_series = await _get_time_series(db, from_time, to_time, granularity)
+    # Comparison to the previous period of the same length
+    period = to_time - from_time
+    prev_total = len(rule.group(await _detections(db, from_time - period, from_time)))
+    comparison = None
+    if prev_total:
+        change = violations_total - prev_total
+        comparison = AnalyticsComparison(
+            violations_total_change=change,
+            violations_total_change_percent=round(change / prev_total * 100, 1),
+        )
 
     return AnalyticsSummaryResponse(
         time_range=TimeRange(from_=from_time, to=to_time),
         totals=totals,
         comparison=comparison,
-        by_camera=by_camera,
-        by_type=by_type,
-        by_status=by_status,
-        time_series=time_series,
+        by_camera=await _camera_breakdown(db, g),
+        by_type=_type_breakdown(g),
+        by_status=_status_breakdown(g),
+        time_series=[
+            TimeSeriesBucket(bucket=b.bucket, total=b.total, detections=b.detections, by_type=b.by_type)
+            for b in _buckets(g, granularity, rule)
+        ],
         generated_at=now,
     )
 
 
-async def _compute_comparison(
-    db: DBSession,
-    from_time: datetime,
-    to_time: datetime,
-    current_total: int,
-) -> AnalyticsComparison | None:
-    """Compute comparison to previous period."""
-    period_duration = to_time - from_time
-    prev_from = from_time - period_duration
-    prev_to = from_time
+#: The columns grouping and the breakdowns need.
+_LIGHT = (
+    Violation.id,
+    Violation.device_id,
+    Violation.type,
+    Violation.type_detail,
+    Violation.timestamp,
+    Violation.status,
+    Violation.severity,
+    Violation.confidence,
+)
 
-    prev_stmt = (
-        select(func.count())
-        .select_from(Violation)
-        .where(
-            and_(
-                Violation.timestamp >= prev_from,
-                Violation.timestamp < prev_to,
+
+def _status(row) -> str:
+    return getattr(row.status, "value", row.status)
+
+
+def _type(row) -> str:
+    return getattr(row.type, "value", row.type)
+
+
+async def _detections(db: DBSession, from_time: datetime, to_time: datetime, *where) -> list:
+    """Detections in [from_time, to_time), light columns."""
+    stmt = select(*_LIGHT).where(
+        Violation.timestamp >= from_time, Violation.timestamp < to_time, *where
+    )
+    return list((await db.execute(stmt)).all())
+
+
+@dataclass
+class _Grouped:
+    rows: list
+    #: All detections grouped.
+    groups: list[Incident]
+    #: Each status's detections grouped alone, as the Violations page's
+    #: status filter groups them; a violation with mixed statuses counts
+    #: under each status it has.
+    by_status: dict[str, list[Incident]]
+
+
+def _group(rule: GroupingRule, rows: list) -> _Grouped:
+    return _Grouped(
+        rows=rows,
+        groups=rule.group(rows),
+        by_status={
+            s.value: rule.group([r for r in rows if _status(r) == s.value]) for s in ViolationStatus
+        },
+    )
+
+
+async def _camera_breakdown(db: DBSession, g: _Grouped) -> list[CameraBreakdown]:
+    """Per camera: violations, by status, and detections; most first."""
+    totals = Counter(i.device_id for i in g.groups)
+    if not totals:
+        return []
+    names = dict(
+        (await db.execute(select(Device.id, Device.name).where(Device.id.in_(totals)))).all()
+    )
+    per_status = {s: Counter(i.device_id for i in groups) for s, groups in g.by_status.items()}
+    detections = Counter(r.device_id for r in g.rows)
+    return sorted(
+        (
+            CameraBreakdown(
+                camera_id=str(device_id),
+                camera_name=names.get(device_id, "Unknown camera"),
+                violations_total=n,
+                violations_open=per_status["open"][device_id],
+                violations_reviewed=per_status["reviewed"][device_id],
+                violations_dismissed=per_status["dismissed"][device_id],
+                violations_resolved=per_status["resolved"][device_id],
+                detections_total=detections[device_id],
             )
-        )
-    )
-    result = await db.execute(prev_stmt)
-    prev_total = result.scalar() or 0
-
-    if prev_total == 0:
-        return None
-
-    change = current_total - prev_total
-    change_percent = (change / prev_total) * 100 if prev_total > 0 else 0.0
-
-    return AnalyticsComparison(
-        violations_total_change=change,
-        violations_total_change_percent=round(change_percent, 1),
+            for device_id, n in totals.items()
+        ),
+        key=lambda c: (-c.violations_total, c.camera_name),
     )
 
 
-async def _get_camera_breakdown(
-    db: DBSession,
-    time_filter,
-) -> list[CameraBreakdown]:
-    """Get per-camera violation breakdown."""
-    stmt = (
-        select(
-            Device.id,
-            Device.name,
-            func.count(Violation.id).label("total"),
-            func.sum(
-                case((Violation.status == ViolationStatus.OPEN, 1), else_=0)
-            ).label("open"),
-            func.sum(
-                case((Violation.status == ViolationStatus.REVIEWED, 1), else_=0)
-            ).label("reviewed"),
-            func.sum(
-                case((Violation.status == ViolationStatus.DISMISSED, 1), else_=0)
-            ).label("dismissed"),
-            func.sum(
-                case((Violation.status == ViolationStatus.RESOLVED, 1), else_=0)
-            ).label("resolved"),
-        )
-        .select_from(Violation)
-        .join(Device, Violation.device_id == Device.id)
-        .where(time_filter)
-        .group_by(Device.id, Device.name)
-        .order_by(func.count(Violation.id).desc())
-    )
-
-    result = await db.execute(stmt)
-    rows = result.all()
-
-    return [
-        CameraBreakdown(
-            camera_id=str(row.id),
-            camera_name=row.name,
-            violations_total=row.total or 0,
-            violations_open=row.open or 0,
-            violations_reviewed=row.reviewed or 0,
-            violations_dismissed=row.dismissed or 0,
-            violations_resolved=row.resolved or 0,
-        )
-        for row in rows
+def _type_breakdown(g: _Grouped) -> list[TypeBreakdown]:
+    counts = Counter((i.type, i.type_detail) for i in g.groups)
+    detections = Counter((_type(r), r.type_detail) for r in g.rows)
+    rows = [
+        SimpleNamespace(type=t, type_detail=d, count=n, detections=detections[(t, d)])
+        for (t, d), n in counts.items()
     ]
-
-
-async def _get_type_breakdown(
-    db: DBSession,
-    time_filter,
-    total: int,
-) -> list[TypeBreakdown]:
-    """Violation breakdown by family and specific type.
-
-    Every family that has specific types is broken down by them ("PPE
-    Violation · Missing gloves", "Zone Intrusion · Tank level critically
-    high"); a family without any stays a single row. Rows of a mixed family
-    with no specific type are labelled with the family alone.
-    """
-    stmt = (
-        select(
-            Violation.type,
-            Violation.type_detail,
-            func.count(Violation.id).label("count"),
-        )
-        .select_from(Violation)
-        .where(time_filter)
-        .group_by(Violation.type, Violation.type_detail)
-        .order_by(func.count(Violation.id).desc())
-    )
-
-    result = await db.execute(stmt)
-    return build_type_breakdown(result.all(), total, ViolationLabeler.current())
+    return build_type_breakdown(rows, len(g.groups), ViolationLabeler.current())
 
 
 def build_type_breakdown(rows, total: int, labeler: ViolationLabeler) -> list[TypeBreakdown]:
-    """(type, type_detail, count) rows -> labelled breakdown, largest first."""
+    """(type, type_detail, count[, detections]) rows -> labelled breakdown, largest first."""
     breakdown = [
         TypeBreakdown(
-            type=row.type.value,
+            type=getattr(row.type, "value", row.type),
             type_detail=row.type_detail,
             type_display=labeler.combined_label(row.type, row.type_detail),
             type_label=labeler.family_label(row.type),
             detail_label=labeler.detail_label(row.type_detail),
             count=row.count,
             percentage=round((row.count / total * 100) if total > 0 else 0, 1),
+            detections=getattr(row, "detections", None),
         )
         for row in rows
     ]
     return sorted(breakdown, key=lambda b: (-b.count, b.type_display))
 
 
-async def _get_status_breakdown(
-    db: DBSession,
-    time_filter,
-    total: int,
-) -> list[StatusBreakdown]:
-    """Get violation status breakdown."""
-    stmt = (
-        select(
-            Violation.status,
-            func.count(Violation.id).label("count"),
-        )
-        .select_from(Violation)
-        .where(time_filter)
-        .group_by(Violation.status)
-        .order_by(func.count(Violation.id).desc())
-    )
-
-    result = await db.execute(stmt)
-    rows = result.all()
-
-    return [
-        StatusBreakdown(
-            status=row.status.value,
-            count=row.count,
-            percentage=round((row.count / total * 100) if total > 0 else 0, 1),
-        )
-        for row in rows
-    ]
-
-
-async def _site_day(db: DBSession) -> tuple[str, int]:
-    """The site's IANA time zone and shift-day start (minutes after midnight).
-
-    A shift day starts at the first shift's start (00:00 without shifts),
-    exactly as report days do (report.data.day_offset_minutes).
-    """
-    schedule = await ShiftService(db).get_schedule()
-    return schedule.timezone, day_offset_minutes(schedule)
-
-
-def _local_bucket(granularity: str, site: tuple[str, int]):
-    """Violation.timestamp bucketed on the site's wall clock.
-
-    A bare date_trunc works in the session time zone (UTC), so a "day"
-    started at 05:30 IST and an "hour" at :30. Truncate the local time and
-    convert the result back to an instant. A day bucket is a shift day:
-    07:00 to 07:00 with a 07:00 first shift, so 02:00 counts towards the
-    day before, as in the reports.
-    """
-    tz, offset = site
-    local = func.timezone(tz, Violation.timestamp)  # timestamptz -> local timestamp
-    if granularity == "day" and offset:
-        shift = literal_column(f"interval '{int(offset)} minutes'")
-        truncated = func.date_trunc("day", local - shift) + shift
-    else:
-        truncated = func.date_trunc(granularity, local)
-    return func.timezone(tz, truncated)  # local -> timestamptz
-
-
-async def _get_time_series(
-    db: DBSession,
-    from_time: datetime,
-    to_time: datetime,
-    granularity: Literal["hour", "day"],
-) -> list[TimeSeriesBucket]:
-    """Get time series data with specified granularity."""
-    stmt = (
-        select(
-            _local_bucket(granularity, await _site_day(db)).label("bucket"),
-            func.count(Violation.id).label("total"),
-            Violation.type,
-        )
-        .select_from(Violation)
-        .where(
-            and_(
-                Violation.timestamp >= from_time,
-                Violation.timestamp < to_time,
+def _status_breakdown(g: _Grouped) -> list[StatusBreakdown]:
+    """Violations per status. Shares are of the status counts' sum, which
+    can exceed the total: a violation with mixed statuses counts under each."""
+    counts = {s: len(groups) for s, groups in g.by_status.items() if groups}
+    detections = Counter(_status(r) for r in g.rows)
+    whole = sum(counts.values())
+    return sorted(
+        (
+            StatusBreakdown(
+                status=s,
+                count=n,
+                percentage=round(n / whole * 100, 1) if whole else 0,
+                detections=detections[s],
             )
-        )
-        .group_by("bucket", Violation.type)
-        .order_by("bucket")
+            for s, n in counts.items()
+        ),
+        key=lambda b: -b.count,
     )
 
-    result = await db.execute(stmt)
-    rows = result.all()
 
-    # Group by bucket
-    buckets: dict[datetime, dict[str, int]] = {}
-    for row in rows:
-        bucket_time = row.bucket
-        if bucket_time not in buckets:
-            buckets[bucket_time] = {}
-        buckets[bucket_time][row.type.value] = row.total
-
-    # Convert to response format
-    return [
-        TimeSeriesBucket(
-            bucket=bucket_time,
-            total=sum(by_type.values()),
-            by_type=by_type,
+def _bucket_of(ts: datetime, granularity: str, rule: GroupingRule) -> datetime:
+    """The bucket start for ts on the site's wall clock (UTC). A day is a
+    shift day (the rule's day start, as reports); an hour a local hour."""
+    if granularity == "day":
+        day = rule.shift_day(ts)
+        start = datetime.combine(
+            day, time(rule.day_offset // 60, rule.day_offset % 60), tzinfo=rule.tz
         )
-        for bucket_time, by_type in sorted(buckets.items())
-    ]
+    else:
+        local = ts.astimezone(rule.tz)
+        start = local.replace(second=0, microsecond=0)
+        if granularity == "hour":
+            start = start.replace(minute=0)
+    return start.astimezone(timezone.utc)
+
+
+@dataclass
+class _Bucket:
+    bucket: datetime
+    total: int = 0
+    detections: int = 0
+    by_type: dict = field(default_factory=dict)
+    by_status: dict = field(default_factory=dict)
+
+
+def _buckets(g: _Grouped, granularity: str, rule: GroupingRule) -> list[_Bucket]:
+    """Violations per bucket, each in the bucket it started in."""
+    out: dict[datetime, _Bucket] = {}
+
+    def at(ts):
+        key = _bucket_of(ts, granularity, rule)
+        return out.setdefault(key, _Bucket(key))
+
+    for inc in g.groups:
+        b = at(inc.first_at)
+        b.total += 1
+        b.by_type[inc.type] = b.by_type.get(inc.type, 0) + 1
+    for s, groups in g.by_status.items():
+        for inc in groups:
+            b = at(inc.first_at)
+            b.by_status[s] = b.by_status.get(s, 0) + 1
+    for r in g.rows:
+        at(r.timestamp).detections += 1
+    return [out[k] for k in sorted(out)]
 
 
 @router.get(
@@ -491,66 +421,24 @@ async def get_violations_trends(
         violation_type=violation_type,
     )
 
-    # Build filters
-    filters = [
-        Violation.timestamp >= from_time,
-        Violation.timestamp < to_time,
-    ]
-
+    where = []
     if camera_id:
-        filters.append(Violation.device_id == camera_id)
-
+        where.append(Violation.device_id == camera_id)
     if violation_type:
-        filters.append(Violation.type == violation_type)
+        where.append(Violation.type == violation_type)
 
-    # Query for time series with type and status breakdowns
-    stmt = (
-        select(
-            _local_bucket(granularity, await _site_day(db)).label("bucket"),
-            Violation.type,
-            Violation.status,
-            func.count(Violation.id).label("count"),
-        )
-        .select_from(Violation)
-        .where(and_(*filters))
-        .group_by("bucket", Violation.type, Violation.status)
-        .order_by("bucket")
-    )
-
-    result = await db.execute(stmt)
-    rows = result.all()
-
-    # Aggregate by bucket
-    buckets: dict[datetime, dict] = {}
-    for row in rows:
-        bucket_time = row.bucket
-        if bucket_time not in buckets:
-            buckets[bucket_time] = {
-                "by_type": {},
-                "by_status": {},
-                "total": 0,
-            }
-
-        type_key = row.type.value
-        status_key = row.status.value
-
-        buckets[bucket_time]["by_type"][type_key] = (
-            buckets[bucket_time]["by_type"].get(type_key, 0) + row.count
-        )
-        buckets[bucket_time]["by_status"][status_key] = (
-            buckets[bucket_time]["by_status"].get(status_key, 0) + row.count
-        )
-        buckets[bucket_time]["total"] += row.count
-
-    # Convert to response format
+    rule = await load_grouping_rule(db)
+    g = _group(rule, await _detections(db, from_time, to_time, *where))
     data = [
         ViolationTrendBucket(
-            bucket=bucket_time,
-            total=bucket_data["total"],
-            by_type=bucket_data["by_type"],
-            by_status=bucket_data["by_status"],
+            bucket=b.bucket,
+            total=b.total,
+            detections=b.detections,
+            by_type=b.by_type,
+            by_status=b.by_status,
         )
-        for bucket_time, bucket_data in sorted(buckets.items())
+        for b in _buckets(g, granularity, rule)
+        if b.total
     ]
 
     return ViolationTrendsResponse(
@@ -614,26 +502,27 @@ async def get_devices_status(
     all_devices = await _member_devices(db, scope, from_time, to_time)
     hours_by_camera = await monitored_hours(db, scope.project_id, from_time, to_time)
 
+    rule = await load_grouping_rule(db)
+    rows = await _detections(db, from_time, to_time)
+    g = _group(rule, rows)
+    groups_of: dict = {}
+    for inc in g.groups:
+        groups_of.setdefault(inc.device_id, []).append(inc)
+    status_of: dict = {}
+    for s_value, groups in g.by_status.items():
+        for inc in groups:
+            per = status_of.setdefault(inc.device_id, {})
+            per[s_value] = per.get(s_value, 0) + 1
+    rows_of: dict = {}
+    for r in rows:
+        rows_of.setdefault(r.device_id, []).append(r)
+
     total_violations = 0
-
+    total_detections = 0
     for device in all_devices:
-        # Count violations for this device in time range
-        violations_stmt = (
-            select(Violation)
-            .where(
-                and_(
-                    Violation.device_id == device.id,
-                    Violation.timestamp >= from_time,
-                    Violation.timestamp < to_time,
-                )
-            )
-        )
-        violations_result = await db.execute(violations_stmt)
-        violations = violations_result.scalars().all()
-
-        violations_total = len(violations)
         hours = round(hours_by_camera.get(device.id, 0.0), 2)
-        if not violations:
+        detections = rows_of.get(device.id, [])
+        if not detections:
             devices_data.append(DeviceAnalytics(
                 camera_id=str(device.id),
                 camera_name=device.name,
@@ -641,38 +530,21 @@ async def get_devices_status(
                 violations_per_camera_hour=per_camera_hour(0, hours),
             ))
             continue
-
-        total_violations += violations_total
-
-        # Build status breakdown
-        violations_by_status = {}
-        for v in violations:
-            status_key = v.status.value
-            violations_by_status[status_key] = violations_by_status.get(status_key, 0) + 1
-
-        # Build type breakdown
-        violations_by_type = {}
-        for v in violations:
-            type_key = v.type.value
-            violations_by_type[type_key] = violations_by_type.get(type_key, 0) + 1
-
-        # Calculate average confidence
-        avg_confidence = sum(v.confidence for v in violations) / len(violations)
-
-        # Get last violation timestamp
-        last_violation_at = max(v.timestamp for v in violations)
-
+        groups = groups_of.get(device.id, [])
+        total_violations += len(groups)
+        total_detections += len(detections)
         devices_data.append(
             DeviceAnalytics(
                 camera_id=str(device.id),
                 camera_name=device.name,
-                violations_total=violations_total,
-                violations_by_status=violations_by_status,
-                violations_by_type=violations_by_type,
-                avg_confidence=round(avg_confidence, 2),
-                last_violation_at=last_violation_at,
+                violations_total=len(groups),
+                violations_by_status=status_of.get(device.id, {}),
+                violations_by_type=dict(Counter(i.type for i in groups)),
+                avg_confidence=round(sum(r.confidence for r in detections) / len(detections), 2),
+                last_violation_at=max(r.timestamp for r in detections),
+                detections_total=len(detections),
                 monitored_hours=hours,
-                violations_per_camera_hour=per_camera_hour(violations_total, hours),
+                violations_per_camera_hour=per_camera_hour(len(groups), hours),
             )
         )
 
@@ -694,6 +566,7 @@ async def get_devices_status(
     camera_hours = round(sum(hours_by_camera.get(d.id, 0.0) for d in all_devices), 2)
     summary = DeviceStatusSummary(
         total_violations=total_violations,
+        total_detections=total_detections,
         total_cameras=len(all_devices),
         active_cameras=active_cameras,
         monitored_camera_hours=camera_hours,

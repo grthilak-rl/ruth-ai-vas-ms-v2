@@ -384,22 +384,26 @@ async def test_analytics_api_uses_members_and_camera_hours(factory, history, mon
         devices = (await c.get("/api/v1/analytics/devices/status", params=params)).json()
         whole = (await c.get("/api/v1/analytics/devices/status",
                              params={"from": t0.isoformat(), "to": (t0 + timedelta(days=10)).isoformat()})).json()
-    # Days 6-10: A (no violations, no sessions then) and C (3 violations, 6 h).
+    # Days 6-10: A (nothing then) and C (3 detections a minute apart = 1 violation, 6 h).
+    # Rates per camera-hour count violations; detections are the secondary number.
     assert summary["totals"]["cameras_total"] == 2
     assert summary["totals"]["monitored_camera_hours"] == 6.0
-    assert summary["totals"]["violations_per_camera_hour"] == 0.5
-    assert {d["camera_name"]: (d["violations_total"], d["monitored_hours"]) for d in devices["devices"]} == {
-        "A": (0, 0.0), "C": (3, 6.0)}
+    assert summary["totals"]["violations_total"] == 1
+    assert summary["totals"]["detections_total"] == 3
+    assert summary["totals"]["violations_per_camera_hour"] == pytest.approx(1 / 6)
+    assert summary["totals"]["detections_per_camera_hour"] == 0.5
+    assert {d["camera_name"]: (d["violations_total"], d["detections_total"], d["monitored_hours"])
+            for d in devices["devices"]} == {"A": (0, 0, 0.0), "C": (1, 3, 6.0)}
     # The whole period still counts B, removed on day 5, for its time in.
     assert whole["summary"]["total_cameras"] == 3
     assert {d["camera_name"] for d in whole["devices"]} == {"A", "B", "C"}
     assert whole["summary"]["monitored_camera_hours"] == 20.0
-    assert whole["summary"]["violations_per_camera_hour"] == 0.5
+    assert whole["summary"]["violations_per_camera_hour"] == pytest.approx(3 / 20)
 
 
 async def test_camera_retired_mid_project_keeps_its_earlier_hours(factory, history, monkeypatch) -> None:
     """A retired on day 6 (seen by the device sync): it leaves the project then,
-    and analytics still count its 10 h and 5 violations for the time it was in."""
+    and analytics still count its 10 h and 5 detections for the time it was in."""
     from httpx import ASGITransport, AsyncClient
 
     import app.deps.db as deps_db
@@ -433,12 +437,14 @@ async def test_camera_retired_mid_project_keeps_its_earlier_hours(factory, histo
         current_cams = (await c.get("/api/v1/projects/site/cameras")).json()
 
     # Whole period: A still counted, with its earlier hours and violations.
-    assert {d["camera_name"]: (d["violations_total"], d["monitored_hours"]) for d in whole["devices"]} == {
-        "A": (5, 10.0), "B": (2, 4.0), "C": (3, 6.0)}
+    # Each camera's detections are a minute apart: one violation each.
+    assert {d["camera_name"]: (d["violations_total"], d["detections_total"], d["monitored_hours"])
+            for d in whole["devices"]} == {"A": (1, 5, 10.0), "B": (1, 2, 4.0), "C": (1, 3, 6.0)}
     assert whole["summary"]["total_cameras"] == 3
     assert whole["summary"]["monitored_camera_hours"] == 20.0
     assert summary["totals"]["cameras_total"] == 3
-    assert summary["totals"]["violations_total"] == 10
+    assert summary["totals"]["violations_total"] == 3
+    assert summary["totals"]["detections_total"] == 10
     # After it retired it is no longer a member, so it no longer counts.
     assert {d["camera_name"] for d in late["devices"]} == {"C"}
     # The current project's camera filter does not offer it.
@@ -458,9 +464,24 @@ async def test_report_rate_per_monitored_camera_hour(factory, history) -> None:
     assert report.monitored_camera_hours == 20.0
     assert report.incidents_per_camera_hour == report.current.incidents / 20.0
     assert fmt_per_hour(0.15) == "0.15" and fmt_per_hour(2.34) == "2.3" and fmt_per_hour(12.6) == "13"
-    # The report's rate is incidents, Analytics' is violations: the report says so.
-    from app.services.report.pdf import _counting_note
+    # Both the report's rate and Analytics' are violations (grouped
+    # detections) per camera-hour, and the note says so in the new terms.
+    from app.services.report import pdf
 
-    note = _counting_note(report)
-    assert "<b>Incidents per monitored camera-hour</b>" in note
-    assert "not raw detections" in note and "violations (raw detections) per monitored camera-hour" in note
+    from datetime import date
+
+    original = pdf.RENAME_NOTE_UNTIL
+    try:
+        pdf.RENAME_NOTE_UNTIL = None
+        note = pdf._counting_note(report)
+        assert "<b>Violations per monitored camera-hour</b>" in note
+        assert "not detections" in note and "Analytics page counts violations the same way" in note
+        assert "incident" not in note.lower()
+        # The rename note appears only while switched on.
+        pdf.RENAME_NOTE_UNTIL = report.generated_at.date() + timedelta(days=1)
+        assert "called violations “incidents”" in pdf._counting_note(report)
+        pdf.RENAME_NOTE_UNTIL = report.generated_at.date()
+        assert "incidents" not in pdf._counting_note(report)
+    finally:
+        pdf.RENAME_NOTE_UNTIL = original
+    assert isinstance(original, (date, type(None)))

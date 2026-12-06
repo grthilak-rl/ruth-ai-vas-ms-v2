@@ -127,6 +127,24 @@ here: a frame is judged on its own. The backend applies the manifest's
 
 Detection manifests are unaffected: none of this runs unless the task is
 "pose", and their output is pinned by the legacy golden test.
+
+Count-only models (``"count"`` block)
+-------------------------------------
+A detect manifest may count instead of judging:
+
+    "count": {"classes": ["person"], "min_confidence": 0.5},
+    "rules": []
+
+``count.min_confidence`` is then the detection floor, so ``objects`` (the
+live overlay) holds exactly the boxes that are counted, plus any other
+class at that floor unless ``predict.classes`` leaves it out. The result
+gains ``count``: how many objects of ``count.classes`` there are.
+``violation_detected`` is always false and ``detections`` always empty,
+whatever else the manifest says: a counting model can never raise a
+violation. The installer requires ``rules`` to be empty alongside it.
+
+Absent the block, nothing here runs and the output is exactly as before
+(pinned by the legacy golden test).
 """
 
 import json
@@ -611,13 +629,17 @@ def infer(frame: np.ndarray, config: Optional[Dict[str, Any]] = None, **kwargs) 
     rules = manifest.get("rules", [])
     diagnostics = manifest.get("diagnostics") or {}
     is_pose = manifest.get("task") == "pose"
+    count = manifest.get("count")
 
     # The rule floor is what the model is *judged* at. The predict floor can
     # be lowered beneath it for observation, but never raised above it —
     # that would silently stop rules firing. A pose rule's min_confidence
-    # gates the fall score, so for pose the floor is the person floor.
+    # gates the fall score, so for pose the floor is the person floor; a
+    # count-only model is judged at its count floor.
     if is_pose:
         rule_floor = float(manifest["pose"]["min_person_confidence"])
+    elif count is not None:
+        rule_floor = float(count["min_confidence"])
     else:
         rule_floor = min((r["min_confidence"] for r in rules), default=0.25)
     predict_floor = rule_floor
@@ -653,6 +675,16 @@ def infer(frame: np.ndarray, config: Optional[Dict[str, Any]] = None, **kwargs) 
     )
 
     out = apply_rules(objects, manifest, config, frame_shape=frame.shape)
+    if count is not None:
+        counted = set(count["classes"])
+        # `objects` is already filtered at the count floor.
+        out["count"] = sum(1 for o in objects if o["class_name"] in counted)
+        # Never a violation from a counting model, even if a manifest were
+        # hand-edited to carry rules (the installer refuses that).
+        for o in objects:
+            o["violation"] = False
+        out.update(violation_detected=False, violation_type=None, severity="low",
+                   confidence=0.0, detections=[])
     out["detection_count"] = len(objects)
     out["metadata"] = {
         "source": "store",

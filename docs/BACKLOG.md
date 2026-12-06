@@ -5,6 +5,26 @@ investigation. Newest first.
 
 ---
 
+## BL-42 · Chatbot counts detections, not violations (groups)
+
+**Status:** backlog · **Raised:** 2026-12-06
+
+Since the terminology change (2026-12-06) the app says **violation** for a
+group of repeated detections (same camera and type, 5 min gap, 60 min cap,
+never across a shift day: `incidents.GroupingRule`) and **detection** for
+one record. Analytics, the Violations page and reports all count groups.
+The NLP chatbot (`ruth-ai-nlp-chat`) still answers from the `violations`
+table row by row, so "how many violations" would get the detection count.
+For now only its example questions were relabelled to ask about detections
+(`frontend/src/components/chat/ChatPanel.tsx`).
+
+To do: give the chatbot a violations (grouped) count, e.g. a tool or view
+backed by the same rule (the `/api/v1/violations/incidents` totals or the
+Analytics summary), and teach its prompt both terms; then switch the
+examples back to violations.
+
+---
+
 ## BL-41 · No manual IP when the server moves to a new site (live-view address)
 
 **Status:** backlog, after the BPCL project is running · **Raised:** 2026-12-04

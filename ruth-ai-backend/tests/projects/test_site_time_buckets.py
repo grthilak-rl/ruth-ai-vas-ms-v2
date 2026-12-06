@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.api.v1.analytics import _get_time_series, get_violations_trends
+from app.api.v1.analytics import get_violations_trends
 from app.api.v1.violations import list_incidents
 from app.models import Device, Violation, ViolationStatus, ViolationType
 from app.models.app_setting import SHIFT_SCHEDULE_KEY, AppSetting
@@ -108,40 +108,43 @@ async def test_status_counts_keep_the_other_filters(db) -> None:
     assert sum(mine.status_counts.values()) == mine.violations_total == 4
 
 
+async def _trend(db, frm, to, granularity):
+    resp = await get_violations_trends(
+        db, from_time=frm, to_time=to, granularity=granularity, camera_id=None, violation_type=None
+    )
+    return [(b.bucket, b.total, b.detections) for b in resp.data]
+
+
+# The four detections form three violations: 03:45, 10:00+10:01 (one
+# minute apart), 15:41. A violation is counted in the bucket it starts in.
+FRM, TO = EARLY - timedelta(days=1), AFTERNOON + timedelta(hours=1)
+
+
 async def test_day_buckets_are_shift_days(db) -> None:
     await _setup(db)
-    frm, to = EARLY - timedelta(days=1), AFTERNOON + timedelta(hours=1)
-    dec5, dec6 = datetime(2026, 12, 5, 7, 0, tzinfo=IST), datetime(2026, 12, 6, 7, 0, tzinfo=IST)
-
-    series = await _get_time_series(db, frm, to, "day")
     # 03:45 IST belongs to the shift day that began at 07:00 the day before.
-    assert [(b.bucket, b.total) for b in series] == [(dec5, 1), (dec6, 3)]
-
-    trends = await get_violations_trends(
-        db, from_time=frm, to_time=to, granularity="day", camera_id=None, violation_type=None
-    )
-    assert [(b.bucket, b.total) for b in trends.data] == [(dec5, 1), (dec6, 3)]
+    assert await _trend(db, FRM, TO, "day") == [
+        (datetime(2026, 12, 5, 7, 0, tzinfo=IST), 1, 1),
+        (datetime(2026, 12, 6, 7, 0, tzinfo=IST), 2, 3),
+    ]
 
 
 async def test_day_buckets_with_three_eight_hour_shifts(db) -> None:
     await _setup(db, shifts=THREE_SHIFTS)
-    series = await _get_time_series(db, EARLY - timedelta(days=1), AFTERNOON + timedelta(hours=1), "day")
-    assert [(b.bucket, b.total) for b in series] == [
-        (datetime(2026, 12, 5, 6, 0, tzinfo=IST), 1),
-        (datetime(2026, 12, 6, 6, 0, tzinfo=IST), 3),
+    assert await _trend(db, FRM, TO, "day") == [
+        (datetime(2026, 12, 5, 6, 0, tzinfo=IST), 1, 1),
+        (datetime(2026, 12, 6, 6, 0, tzinfo=IST), 2, 3),
     ]
 
 
 async def test_day_buckets_without_shifts_are_local_days(db) -> None:
     await _setup(db, shifts=[])
-    series = await _get_time_series(db, EARLY - timedelta(days=1), AFTERNOON + timedelta(hours=1), "day")
-    assert [(b.bucket, b.total) for b in series] == [(datetime(2026, 12, 6, tzinfo=IST), 4)]
+    assert await _trend(db, FRM, TO, "day") == [(datetime(2026, 12, 6, tzinfo=IST), 3, 4)]
 
 
 async def test_hour_buckets_are_local_hours(db) -> None:
     await _setup(db)
-    series = await _get_time_series(db, EARLY - timedelta(hours=1), AFTERNOON + timedelta(hours=1), "hour")
-    assert [b.bucket for b in series] == [
+    assert [b for b, _, _ in await _trend(db, EARLY - timedelta(hours=1), TO, "hour")] == [
         datetime(2026, 12, 6, 3, 0, tzinfo=IST),
         datetime(2026, 12, 6, 10, 0, tzinfo=IST),
         datetime(2026, 12, 6, 15, 0, tzinfo=IST),
@@ -150,9 +153,8 @@ async def test_hour_buckets_are_local_hours(db) -> None:
 
 async def test_buckets_follow_the_configured_zone(db) -> None:
     await _setup(db, schedule_tz="UTC")
-    series = await _get_time_series(db, EARLY - timedelta(days=1), AFTERNOON + timedelta(hours=1), "day")
     # 07:00 UTC days: 03:45, 10:00 and 10:01 IST are all before 07:00 UTC on 6 Dec.
-    assert [(b.bucket, b.total) for b in series] == [
-        (datetime(2026, 12, 5, 7, 0, tzinfo=timezone.utc), 3),
-        (datetime(2026, 12, 6, 7, 0, tzinfo=timezone.utc), 1),
+    assert await _trend(db, FRM, TO, "day") == [
+        (datetime(2026, 12, 5, 7, 0, tzinfo=timezone.utc), 2, 3),
+        (datetime(2026, 12, 6, 7, 0, tzinfo=timezone.utc), 1, 1),
     ]

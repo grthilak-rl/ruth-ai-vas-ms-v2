@@ -2,7 +2,7 @@
  * Executive Summary Cards
  *
  * Hero KPI cards for management overview:
- * - Detection Rate (violations per day)
+ * - Violation Rate (violations per day; detections as secondary)
  * - Avg Response Time (time to acknowledge)
  * - Camera Coverage (online vs total)
  * - System Health (from health endpoint)
@@ -155,16 +155,18 @@ export function ExecutiveSummaryCards({
 
   return (
     <div className="executive-summary-cards">
-      {/* Detection Rate */}
+      {/* Violation Rate */}
       <div className="executive-card">
-        <div className="executive-card__label">Detection Rate</div>
+        <div className="executive-card__label">Violation Rate</div>
         <div className="executive-card__value">
           {metrics.detectionRate !== null
             ? `${formatRate(metrics.detectionRate)}/day`
             : '--'}
         </div>
         <div className="executive-card__meta">
-          {summary?.totals.violations_total ?? 0} violations in period
+          {(summary?.totals.violations_total ?? 0).toLocaleString('en-US')} violations in period
+          {summary?.totals.detections_total !== undefined &&
+            ` · ${summary.totals.detections_total.toLocaleString('en-US')} detections`}
         </div>
         <div className="executive-card__meta">
           {summary && summary.totals.violations_per_camera_hour != null

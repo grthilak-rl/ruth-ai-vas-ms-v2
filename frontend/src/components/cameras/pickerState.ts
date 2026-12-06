@@ -140,7 +140,7 @@ export function ppeOverlapWarning(
   );
   if (overlapping.length === 0) return null;
   const names = overlapping.map((m) => m.display_name ?? modelDisplayName(m.model_id)).join(', ');
-  return `PPE Detection and ${names} both report missing PPE: each missing item will raise two violations.`;
+  return `PPE Detection and ${names} both report missing PPE: each missing item will raise two violation detections.`;
 }
 
 /**

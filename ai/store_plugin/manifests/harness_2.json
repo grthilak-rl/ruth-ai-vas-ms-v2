@@ -3,6 +3,7 @@
   "model_id": "harness_2",
   "display_name": "Harness 2",
   "weights": "harness.pt",
+  "draft_id": "105df86c-3aea-4717-b76b-5ed4a8e60613",
   "task": "detect",
   "imgsz": 1280,
   "classes": {"0": "no harness"},

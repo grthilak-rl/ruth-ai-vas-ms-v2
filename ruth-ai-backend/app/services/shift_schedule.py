@@ -118,6 +118,13 @@ class ShiftSchedule(BaseModel):
         return ZoneInfo(self.timezone)
 
 
+def day_offset_minutes(schedule: ShiftSchedule) -> int:
+    """A shift day (and a report day) starts with the first shift, else at midnight."""
+    if schedule.mode == "shifts" and schedule.shifts:
+        return schedule.shifts[0].start_minute
+    return 0
+
+
 def default_schedule() -> ShiftSchedule:
     """The schedule used when nothing has been configured."""
     return ShiftSchedule(mode="continuous", timezone=DEFAULT_TIMEZONE, shifts=[])
