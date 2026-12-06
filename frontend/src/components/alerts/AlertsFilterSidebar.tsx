@@ -19,6 +19,11 @@ interface AlertsFilterSidebarProps {
   typeOptions: ViolationTypeOption[];
   /** Whether type options are loading */
   typeOptionsLoading?: boolean;
+  /**
+   * Offer "Current shift": the site divides the day into shifts and the
+   * current project is open. Shown anyway while it is the selected range.
+   */
+  showShiftPreset?: boolean;
 }
 
 /**
@@ -37,10 +42,11 @@ const CONFIDENCE_LABELS: Record<ConfidenceLevel, string> = {
   low: 'Low',
 };
 
-const DATE_RANGES: { value: DateRange; label: string }[] = [
-  { value: 'today', label: 'Today' },
-  { value: '7d', label: 'Last 7 Days' },
-  { value: '30d', label: 'Last 30 Days' },
+const DATE_RANGES: { value: DateRange; label: string; title?: string }[] = [
+  { value: 'today', label: 'Today', title: 'The current shift day, from the first shift’s start (as in reports)' },
+  { value: 'shift', label: 'Current shift', title: 'Since the current shift started (shift schedule)' },
+  { value: '7d', label: 'Last 7 Days', title: 'The last 7 shift days, today’s included' },
+  { value: '30d', label: 'Last 30 Days', title: 'The last 30 shift days, today’s included' },
   { value: 'all', label: 'All Time' },
   { value: 'custom', label: 'Custom Range' },
 ];
@@ -50,7 +56,7 @@ const DATE_RANGES: { value: DateRange; label: string }[] = [
  *
  * Provides filtering controls for the alerts list:
  * - Status checkboxes (Open, Reviewed, Dismissed, Resolved)
- * - Date range picker with presets (Today, Last 7 Days, Last 30 Days, Custom)
+ * - Date range picker with presets (Today, Current shift, Last 7 Days, Last 30 Days, Custom)
  * - Camera dropdown
  */
 export function AlertsFilterSidebar({
@@ -60,7 +66,11 @@ export function AlertsFilterSidebar({
   camerasLoading = false,
   typeOptions,
   typeOptionsLoading = false,
+  showShiftPreset = false,
 }: AlertsFilterSidebarProps) {
+  const dateRanges = DATE_RANGES.filter(
+    ({ value }) => value !== 'shift' || showShiftPreset || filters.range === 'shift'
+  );
   // Handle status toggle
   const handleStatusToggle = useCallback((status: ViolationStatus) => {
     const newStatuses = filters.statuses.includes(status)
@@ -199,10 +209,11 @@ export function AlertsFilterSidebar({
       <section className="alerts-filter-sidebar__section">
         <h3 className="alerts-filter-sidebar__section-title">Date Range</h3>
         <div className="alerts-filter-sidebar__presets">
-          {DATE_RANGES.map(({ value, label }) => (
+          {dateRanges.map(({ value, label, title }) => (
             <button
               key={value}
               type="button"
+              title={title}
               className={`alerts-filter-sidebar__preset ${
                 filters.range === value ? 'alerts-filter-sidebar__preset--active' : ''
               }`}

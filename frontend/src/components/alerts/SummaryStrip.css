@@ -53,3 +53,8 @@
   font-size: 0.8125rem;
   color: #666;
 }
+
+.summary-strip__sep {
+  font-weight: 400;
+  color: #9aa0a6;
+}

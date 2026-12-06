@@ -47,10 +47,11 @@ export function useViolationsQuery(filters?: ViolationFilters) {
  * Same polling as the violations list, so a repeat that arrives while the
  * page is open extends its incident's count in place.
  */
-export function useIncidentsQuery(filters?: ViolationFilters) {
+export function useIncidentsQuery(filters?: ViolationFilters, options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: queryKeys.violations.incidents(filters),
     queryFn: () => fetchIncidents(filters),
+    enabled: options.enabled ?? true,
     refetchInterval: POLLING_INTERVALS.VIOLATIONS,
     staleTime: POLLING_INTERVALS.VIOLATIONS / 2,
     refetchIntervalInBackground: false,

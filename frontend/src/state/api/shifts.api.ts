@@ -61,6 +61,13 @@ export interface CurrentShift {
   timezone: string;
   /** Server instant the window was resolved at. */
   server_time: string;
+  /**
+   * Local time a shift day starts ("07:00": the first shift's start; "00:00"
+   * without shifts), as report days. Absent from older backends.
+   */
+  day_start?: string;
+  /** Start of the current shift day (ISO UTC). Absent from older backends. */
+  day_start_at?: string;
 }
 
 export interface ShiftViolationCounts {

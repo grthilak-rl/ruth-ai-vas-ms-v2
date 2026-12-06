@@ -136,6 +136,15 @@
   color: #555;
 }
 
+.alerts-list__hidden {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  color: #5f6368;
+  background: #f1f3f4;
+  border-radius: 6px;
+}
+
 .alerts-list__bulk-link {
   padding: 0;
   font: inherit;

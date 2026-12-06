@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { AlertsList, AlertsFilterSidebar, DEFAULT_FILTERS, type AlertFilters, type DateRange } from '../components/alerts';
@@ -10,6 +10,8 @@ import {
   type AlertsListState,
 } from '../components/alerts/alertFilters';
 import { useDevicesQuery, useViolationTypesQuery } from '../state';
+import { useCurrentShiftQuery } from '../state/hooks';
+import type { SiteClock } from '../components/alerts/alertFilters';
 import {
   getStoredPageSize,
   readScrollPosition,
@@ -41,6 +43,8 @@ import './AlertsPage.css';
  * filter clicks. The page size is also remembered per browser as the
  * default, and the scroll position per list URL.
  */
+const SITE_WAIT_MS = 3000;
+
 export function AlertsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const search = searchParams.toString();
@@ -70,6 +74,32 @@ export function AlertsPage() {
   useEffect(() => {
     rememberListSearch(search);
   }, [search]);
+
+  // The site clock: the current shift day for "Today" and "Last 7 / 30 days",
+  // the shift for "Current shift", all resolved by the server. Settled
+  // (loaded or failed) before those ranges fetch.
+  const currentShift = useCurrentShiftQuery();
+  const site = useMemo<SiteClock>(
+    () => ({
+      timeZone: currentShift.data?.timezone,
+      shift: currentShift.data
+        ? { start: currentShift.data.start, end: currentShift.data.end, name: currentShift.data.name }
+        : null,
+      dayStart: currentShift.data?.day_start_at,
+      dayStartTime: currentShift.data?.day_start,
+    }),
+    [currentShift.data]
+  );
+  // Wait for it at most SITE_WAIT_MS: a slow shift endpoint must not hold
+  // the list back; "Today" then uses the browser's day until it arrives.
+  const [siteWaitOver, setSiteWaitOver] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSiteWaitOver(true), SITE_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const siteReady = !currentShift.isPending || siteWaitOver;
+  // A past project has no current shift.
+  const showShiftPreset = currentShift.data?.mode === 'shifts' && viewedSlug === null;
 
   // Fetch devices for camera filter dropdown. In a past project: that
   // project's cameras, including the ones disabled or retired since it
@@ -109,6 +139,10 @@ export function AlertsPage() {
     [update]
   );
   const handleToggleExpand = useCallback((expanded: string | null) => update({ expanded }), [update]);
+  const handleShowAllStatuses = useCallback(
+    () => update({ filters: { ...state.filters, statuses: [] }, page: 1, expanded: null }),
+    [update, state.filters]
+  );
 
   // Scroll: the list scrolls inside .alerts-page__main, not the window, so
   // it is saved per list URL and restored once that list has rendered.
@@ -149,6 +183,7 @@ export function AlertsPage() {
         camerasLoading={devicesLoading}
         typeOptions={typeOptions}
         typeOptionsLoading={typesLoading}
+        showShiftPreset={showShiftPreset}
       />
       <main className="alerts-page__main" ref={mainRef} onScroll={handleScroll}>
         <section className="alerts-page__content">
@@ -161,6 +196,9 @@ export function AlertsPage() {
             onPageSizeChange={handlePageSizeChange}
             onToggleExpand={handleToggleExpand}
             onReady={handleListReady}
+            site={site}
+            siteReady={siteReady}
+            onShowAllStatuses={handleShowAllStatuses}
           />
         </section>
       </main>

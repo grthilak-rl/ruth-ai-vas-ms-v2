@@ -20,9 +20,12 @@ import { ExportDialog } from './ExportDialog';
 import { Pagination } from '../ui';
 import {
   alertFiltersToParams,
+  dateRangeLabel,
   frozenOpenSelection,
+  hiddenByStatus,
   PAGE_SIZE_OPTIONS,
   type AlertFilters,
+  type SiteClock,
 } from './alertFilters';
 import { cameraHeadline, formatIncidentSpan } from '../../utils/violationDisplay';
 import { summarizeBulkResult } from './bulkResult';
@@ -31,13 +34,7 @@ import './AlertsList.css';
 const plural = (n: number, word: string) =>
   `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
 
-const RANGE_LABELS: Record<AlertFilters['range'], string> = {
-  today: 'Today',
-  '7d': 'Last 7 days',
-  '30d': 'Last 30 days',
-  all: 'All time',
-  custom: 'Custom range',
-};
+const NO_SITE: SiteClock = {};
 
 /** What an action applies to: listed violations, or every open one matching a frozen filter. */
 type Target =
@@ -99,6 +96,15 @@ interface AlertsListProps {
   onToggleExpand: (incidentId: string | null) => void;
   /** Called once the list has rendered its data, so the page can restore scroll */
   onReady?: () => void;
+  /** The site's time zone and current shift, for "Today" and "Current shift" */
+  site?: SiteClock;
+  /**
+   * False while the site clock is still loading: "Today" and "Current shift"
+   * wait for it rather than fetch the browser's day first.
+   */
+  siteReady?: boolean;
+  /** Clear the status filter ("N more ... — Show all") */
+  onShowAllStatuses?: () => void;
 }
 
 /**
@@ -123,12 +129,18 @@ export function AlertsList({
   onPageSizeChange,
   onToggleExpand,
   onReady,
+  site = NO_SITE,
+  siteReady = true,
+  onShowAllStatuses,
 }: AlertsListProps) {
   const queryParams = useMemo(
-    () => alertFiltersToParams(filters, page, pageSize),
-    [filters, page, pageSize]
+    () => alertFiltersToParams(filters, page, pageSize, undefined, site),
+    [filters, page, pageSize, site]
   );
-  const { data, isLoading, isFetching, isError, refetch } = useIncidentsQuery(queryParams);
+  const waitsForSite = ['today', 'shift', '7d', '30d'].includes(filters.range);
+  const { data, isLoading, isFetching, isError, refetch } = useIncidentsQuery(queryParams, {
+    enabled: siteReady || !waitsForSite,
+  });
   const bulk = useBulkViolationAction();
 
   // The selection belongs to the filters it was made under, not the page:
@@ -351,7 +363,7 @@ export function AlertsList({
       }
       // "All matching": freeze the range now, then count exactly what that
       // frozen filter will change, so the dialog states the real total.
-      const { filter, countParams } = frozenOpenSelection(filters);
+      const { filter, countParams } = frozenOpenSelection(filters, new Date(), site);
       setPending((prev) => ({ ...prev, __bulk__: true }));
       try {
         const counted = await fetchIncidents(countParams);
@@ -379,10 +391,11 @@ export function AlertsList({
         });
       }
     },
-    [allMatching, clearSelection, filters, selectedIds, selectedIncidentIds.length, showToast]
+    [allMatching, clearSelection, filters, site, selectedIds, selectedIncidentIds.length, showToast]
   );
 
-  if (isLoading) {
+  // Not yet fetched (or waiting for the site clock) looks like loading, not "no violations".
+  if (isLoading || (!data && !isError)) {
     return <AlertsListSkeleton />;
   }
 
@@ -403,14 +416,33 @@ export function AlertsList({
       incidents={data.total}
       violations={data.violations_total}
       gapMinutes={data.gap_minutes}
-      rangeLabel={RANGE_LABELS[filters.range]}
+      rangeLabel={dateRangeLabel(filters.range, site)}
+      statusCounts={data.status_counts}
     />
+  );
+
+  // The status filter (Open by default) hides what was already handled; say
+  // so, or a cleared morning looks like one with no detections.
+  const hidden = hiddenByStatus(filters.statuses, data?.status_counts);
+  const hiddenNote = hidden.count > 0 && (
+    <p className="alerts-list__hidden" role="status">
+      {hidden.count.toLocaleString('en-US')} {hidden.text}.
+      {onShowAllStatuses && (
+        <>
+          {' '}
+          <button type="button" className="alerts-list__bulk-link" onClick={onShowAllStatuses}>
+            Show all
+          </button>
+        </>
+      )}
+    </p>
   );
 
   if (incidents.length === 0) {
     return (
       <>
         {strip}
+        {hiddenNote}
         <div className="alerts-list__empty">
           <p className="alerts-list__empty-message">No violations match your filters</p>
           <p className="alerts-list__empty-hint">
@@ -438,6 +470,7 @@ export function AlertsList({
   return (
     <>
       {strip}
+      {hiddenNote}
 
       <div className="alerts-list__bulk" role="toolbar" aria-label="Bulk actions">
         <label className="alerts-list__bulk-select">

@@ -1058,6 +1058,11 @@ export interface IncidentListResponse {
   max_span_minutes: number;
   /** Absent from older backends */
   summary?: IncidentSummary;
+  /**
+   * Violations per status under every filter except status: how many the
+   * status filter hides. Absent from older backends.
+   */
+  status_counts?: Partial<Record<ViolationStatus, number>>;
 }
 
 /** POST /api/v1/violations/bulk */
