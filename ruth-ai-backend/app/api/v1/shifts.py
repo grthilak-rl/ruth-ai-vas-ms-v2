@@ -26,7 +26,8 @@ from app.schemas.shift import (
     ShiftScheduleUpdateRequest,
     ShiftViolationCountsResponse,
 )
-from app.services.shift_schedule import ShiftSchedule, ShiftScheduleError, ShiftWindow
+from app.services.report.data import day_offset_minutes, day_start, report_day_of
+from app.services.shift_schedule import ShiftSchedule, ShiftScheduleError, ShiftWindow, format_hhmm
 from app.services.shift_service import ShiftService
 from sqlalchemy import select
 
@@ -34,7 +35,15 @@ router = APIRouter(tags=["Shifts"])
 logger = get_logger(__name__)
 
 
-def _to_current_shift_response(window: ShiftWindow, now: datetime) -> CurrentShiftResponse:
+def _to_current_shift_response(
+    window: ShiftWindow, now: datetime, schedule: ShiftSchedule | None = None
+) -> CurrentShiftResponse:
+    day_fields = {}
+    if schedule is not None:
+        # The shift day, exactly as reports define it (report.data).
+        offset = day_offset_minutes(schedule)
+        day = report_day_of(now.astimezone(schedule.tzinfo), offset)
+        day_fields = {"day_start": format_hhmm(offset), "day_start_at": day_start(day, schedule)}
     return CurrentShiftResponse(
         name=window.name,
         start=window.start,
@@ -42,6 +51,7 @@ def _to_current_shift_response(window: ShiftWindow, now: datetime) -> CurrentShi
         mode=window.mode,
         timezone=window.timezone,
         server_time=now,
+        **day_fields,
     )
 
 
@@ -142,7 +152,7 @@ async def get_current_shift(db: DBSession) -> CurrentShiftResponse:
             },
         ) from exc
 
-    return _to_current_shift_response(window, now)
+    return _to_current_shift_response(window, now, await service.get_schedule())
 
 
 @router.get(

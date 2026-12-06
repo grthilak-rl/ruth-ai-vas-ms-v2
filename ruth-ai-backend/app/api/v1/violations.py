@@ -761,6 +761,23 @@ async def list_incidents(
     )
     page = incidents[offset : offset + limit]
 
+    # The same filters without status: what the status filter hides
+    # ("N more in this period were reviewed/dismissed").
+    by_status = apply_violation_filters(
+        select(Violation.status, func.count()).group_by(Violation.status),
+        camera_id=camera_id,
+        since=since,
+        until=until,
+        violation_type=violation_type,
+        type_detail=type_detail,
+        severities=severity,
+        area=area,
+        confidences=confidence,
+    )
+    status_counts = {s.value: 0 for s in ViolationStatus}
+    for st, n in (await db.execute(by_status)).all():
+        status_counts[getattr(st, "value", st)] = n
+
     labeler = ViolationLabeler.current()
     reps: dict = {}
     clipped: set = set()
@@ -844,6 +861,7 @@ async def list_incidents(
         gap_minutes=settings.incident_gap_minutes,
         max_span_minutes=settings.incident_max_span_minutes,
         summary=await summarize_incidents(db, rows, incidents, labeler),
+        status_counts=status_counts,
     )
 
 

@@ -246,6 +246,13 @@ class IncidentListResponse(BaseModel):
     gap_minutes: int = Field(..., description="Grouping window in force")
     max_span_minutes: int = Field(..., description="Longest incident span in force")
     summary: IncidentSummary = Field(..., description="Totals for the current filters (all pages)")
+    status_counts: dict[str, int] = Field(
+        default_factory=dict,
+        description=(
+            "Violations per status under every filter except status, so the page "
+            "can say how many the status filter hides. Every status is present."
+        ),
+    )
 
 
 #: Most violations one bulk request may change, by ids or by filter.

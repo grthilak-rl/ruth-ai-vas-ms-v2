@@ -61,6 +61,17 @@ class CurrentShiftResponse(BaseModel):
         ...,
         description="Server instant used, so clients can detect clock skew",
     )
+    day_start: str | None = Field(
+        None,
+        description=(
+            'Local time a shift day starts, "HH:MM": the first shift\'s start, '
+            'or "00:00" without shifts. Report days use the same rule.'
+        ),
+    )
+    day_start_at: datetime | None = Field(
+        None,
+        description="Start of the shift day containing server_time (UTC). At 02:00 with a 07:00 day start, yesterday 07:00.",
+    )
 
 
 class ShiftViolationCountsResponse(BaseModel):

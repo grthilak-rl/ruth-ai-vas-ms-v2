@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Query, status
-from sqlalchemy import and_, case, func, select
+from sqlalchemy import and_, case, func, literal_column, select
 
 from fastapi.responses import Response
 
@@ -42,6 +42,8 @@ from app.schemas import (
     ViolationTrendsResponse,
 )
 from app.services.export_service import ExportService
+from app.services.report.data import day_offset_minutes
+from app.services.shift_service import ShiftService
 from app.services.violation_labels import ViolationLabeler
 
 router = APIRouter(tags=["Analytics"])
@@ -361,6 +363,35 @@ async def _get_status_breakdown(
     ]
 
 
+async def _site_day(db: DBSession) -> tuple[str, int]:
+    """The site's IANA time zone and shift-day start (minutes after midnight).
+
+    A shift day starts at the first shift's start (00:00 without shifts),
+    exactly as report days do (report.data.day_offset_minutes).
+    """
+    schedule = await ShiftService(db).get_schedule()
+    return schedule.timezone, day_offset_minutes(schedule)
+
+
+def _local_bucket(granularity: str, site: tuple[str, int]):
+    """Violation.timestamp bucketed on the site's wall clock.
+
+    A bare date_trunc works in the session time zone (UTC), so a "day"
+    started at 05:30 IST and an "hour" at :30. Truncate the local time and
+    convert the result back to an instant. A day bucket is a shift day:
+    07:00 to 07:00 with a 07:00 first shift, so 02:00 counts towards the
+    day before, as in the reports.
+    """
+    tz, offset = site
+    local = func.timezone(tz, Violation.timestamp)  # timestamptz -> local timestamp
+    if granularity == "day" and offset:
+        shift = literal_column(f"interval '{int(offset)} minutes'")
+        truncated = func.date_trunc("day", local - shift) + shift
+    else:
+        truncated = func.date_trunc(granularity, local)
+    return func.timezone(tz, truncated)  # local -> timestamptz
+
+
 async def _get_time_series(
     db: DBSession,
     from_time: datetime,
@@ -368,12 +399,9 @@ async def _get_time_series(
     granularity: Literal["hour", "day"],
 ) -> list[TimeSeriesBucket]:
     """Get time series data with specified granularity."""
-    # Use PostgreSQL date_trunc for time bucketing
-    trunc_format = granularity  # 'hour' or 'day'
-
     stmt = (
         select(
-            func.date_trunc(trunc_format, Violation.timestamp).label("bucket"),
+            _local_bucket(granularity, await _site_day(db)).label("bucket"),
             func.count(Violation.id).label("total"),
             Violation.type,
         )
@@ -478,7 +506,7 @@ async def get_violations_trends(
     # Query for time series with type and status breakdowns
     stmt = (
         select(
-            func.date_trunc(granularity, Violation.timestamp).label("bucket"),
+            _local_bucket(granularity, await _site_day(db)).label("bucket"),
             Violation.type,
             Violation.status,
             func.count(Violation.id).label("count"),
