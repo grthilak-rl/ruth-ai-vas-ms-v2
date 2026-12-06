@@ -56,7 +56,7 @@ from app.models.evidence import Evidence
 from app.models.project import Project
 from app.services.incidents import GroupingRule
 from app.services.product_branding import ReportProductBrand, report_brand
-from app.services.report.branding import ReportBranding, get_branding
+from app.services.report.branding import ReportBranding, branding_of
 from app.services.shift_schedule import ShiftSchedule, day_offset_minutes  # noqa: F401 (re-exported)
 from app.services.shift_service import ShiftService
 from app.services.violation_labels import ViolationLabeler
@@ -823,22 +823,19 @@ def camera_from_device(device: Device) -> Camera:
     return Camera(name=name, area=area)
 
 
-async def _project_for(
-    db: AsyncSession, start: datetime, end: datetime, project: Project | None = None
-) -> tuple[str | None, datetime | None]:
-    """Name of the report's project, and when its data starts.
+async def _project_for(db: AsyncSession, project: Project | None = None) -> Project | None:
+    """The report's project.
 
     A report covers one project's data (the session is scoped to it), so
     the project is known when given. Without one, the site's project: the
-    current one, or the last one between End and the next Start.
+    current one, or the last one between End and the next Start. Its name,
+    start and branding (customer name, logo) go on the report.
     """
     if project is None:
         from app.core.project_scope import site_project
 
         project = await site_project(db)
-    if project is None:
-        return None, None
-    return project.name, project.started_at
+    return project
 
 
 async def _type_seen(db: AsyncSession, labeler: ViolationLabeler) -> dict[str, tuple[datetime, datetime]]:
@@ -880,7 +877,9 @@ async def load_report(
     (request sessions are; report jobs scope theirs to the row's project)."""
     settings = get_settings()
     schedule = await ShiftService(db).get_schedule()
-    project_name, data_from = await _project_for(db, start, end, project)
+    project = await _project_for(db, project)
+    project_name = project.name if project else None
+    data_from = project.started_at if project else None
     labeler = ViolationLabeler.current()
     win = report_windows(preset, start, end, schedule, shift)
 
@@ -924,7 +923,7 @@ async def load_report(
         cameras={d.id: camera_from_device(d) for d in devices},
         labeler=labeler,
         schedule=schedule,
-        branding=await get_branding(db),
+        branding=branding_of(project),
         product=await report_brand(db),
         project_name=project_name,
         start=start,

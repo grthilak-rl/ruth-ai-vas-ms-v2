@@ -25,6 +25,8 @@ class ProjectSummary(BaseModel):
     resumed_at: datetime | None = None
     resumed_by: str | None = None
     lifecycle_error: str | None = None
+    #: Customer on this project's reports (Settings -> Project: Edit branding).
+    customer_name: str | None = None
     #: Rows tagged with this project, per table (list endpoint only).
     counts: dict[str, int] | None = None
 
@@ -105,6 +107,14 @@ class ProjectListResponse(BaseModel):
     )
 
 
+class BrandingSource(BaseModel):
+    """The project whose report branding a Start copies."""
+
+    project_name: str
+    customer_name: str | None = None
+    has_logo: bool = False
+
+
 class StartPreflightResponse(BaseModel):
     """What starting the next project would do, per camera.
 
@@ -123,6 +133,8 @@ class StartPreflightResponse(BaseModel):
     cameras: list[LifecycleCamera]
     backup_dir: str
     effects: list[str]
+    #: Whose customer name and logo the new project starts with.
+    branding_from: BrandingSource | None = None
 
 
 class StartProjectRequest(BaseModel):
@@ -137,6 +149,14 @@ class StartProjectRequest(BaseModel):
     allow_no_cameras: bool = Field(
         False,
         description="Start with no cameras at all. Without it an empty camera_ids is refused (422).",
+    )
+    customer_name: str | None = Field(
+        None,
+        max_length=120,
+        description=(
+            "Customer name on the new project's reports. Omitted: the previous project's "
+            "(its logo is always copied); empty: none."
+        ),
     )
 
 

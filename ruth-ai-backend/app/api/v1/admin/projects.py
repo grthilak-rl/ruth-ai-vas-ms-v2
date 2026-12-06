@@ -32,6 +32,7 @@ from app.deps import DBSession, StreamServiceDep, VASClientDep
 from app.models import CURRENT_PROJECT_STATES
 from app.schemas import ErrorResponse
 from app.schemas.project import (
+    BrandingSource,
     ChangeCamerasPreflight,
     ChangeCamerasRequest,
     EndProjectRequest,
@@ -82,6 +83,7 @@ _START_EFFECTS = [
     "Unticked cameras are disabled in VAS (models per camera are kept).",
     "Footage deletion is left as it is (paused since End); only Settings -> System changes it.",
     "Nothing is archived or deleted: every past project stays viewable from Settings -> Project.",
+    "Reports keep the previous project's customer name and logo until changed in Settings -> Reports.",
 ]
 
 
@@ -123,6 +125,22 @@ async def start_preflight(
         cameras=[LifecycleCamera(**plan_as_dict(p)) for p in plans],
         backup_dir=service._settings.project_backup_dir,
         effects=_START_EFFECTS,
+        branding_from=await _branding_source(db),
+    )
+
+
+async def _branding_source(db) -> BrandingSource | None:
+    """The project a Start would copy branding from (the site's project)."""
+    from app.core.project_scope import site_project
+    from app.services.report.branding import branding_of
+
+    source = await site_project(db)
+    if source is None:
+        return None
+    return BrandingSource(
+        project_name=source.name,
+        customer_name=source.customer_name,
+        has_logo=branding_of(source).logo_file() is not None,
     )
 
 
@@ -352,6 +370,7 @@ async def start_project(
         "confirm_name": request.confirm_name.strip(),
         "camera_ids": sorted(set(request.camera_ids)),
         "allow_no_cameras": request.allow_no_cameras,
+        **({"customer_name": request.customer_name} if request.customer_name is not None else {}),
     }, admin.username)
 
 

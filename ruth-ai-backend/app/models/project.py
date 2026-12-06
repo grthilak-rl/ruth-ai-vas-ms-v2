@@ -171,6 +171,13 @@ class Project(Base, TimestampMixin):
     lifecycle_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     #: Last Stop/Resume failure, cleared when an attempt succeeds.
     lifecycle_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Customer report branding: who this project's reports are for
+    # (app/services/report/branding.py). The logo is a file name inside
+    # report_branding_dir, never a path.
+    customer_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    logo_file_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    branding_updated_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    branding_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     def __repr__(self) -> str:
         return f"<Project(name={self.name!r}, state={self.state})>"

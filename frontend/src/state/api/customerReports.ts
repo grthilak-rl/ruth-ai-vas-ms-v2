@@ -105,7 +105,12 @@ export interface AutoReportSettings {
   last_tick_at: string | null;
 }
 
+/** One project's report branding (customer name, logo). */
 export interface ReportBranding {
+  project_name: string | null;
+  project_slug: string | null;
+  /** The site's current project: Settings -> Reports edits this one. */
+  is_current: boolean;
   customer_name: string | null;
   has_logo: boolean;
   updated_by: string | null;
@@ -190,35 +195,43 @@ export function downloadCustomerReport(job: CustomerReportJob): Promise<void> {
   );
 }
 
-export function getReportBranding(): Promise<ReportBranding> {
-  return adminFetch<ReportBranding>(BRANDING);
+/**
+ * Branding endpoints: the current project's (Settings -> Reports) without a
+ * slug, that project's with one (Settings -> Project: Edit branding).
+ */
+function brandingBase(slug?: string): string {
+  return slug ? `${ADMIN_API_PREFIX}/projects/${encodeURIComponent(slug)}/branding` : BRANDING;
 }
 
-export function setCustomerName(customerName: string): Promise<ReportBranding> {
-  return adminFetch<ReportBranding>(BRANDING, {
+export function getReportBranding(slug?: string): Promise<ReportBranding> {
+  return adminFetch<ReportBranding>(brandingBase(slug));
+}
+
+export function setCustomerName(customerName: string, slug?: string): Promise<ReportBranding> {
+  return adminFetch<ReportBranding>(brandingBase(slug), {
     method: 'PUT',
     body: JSON.stringify({ customer_name: customerName }),
   });
 }
 
 /** The image is the request body: one file, no form fields. */
-export function uploadLogo(file: File): Promise<ReportBranding> {
-  return adminFetch<ReportBranding>(`${BRANDING}/logo`, {
+export function uploadLogo(file: File, slug?: string): Promise<ReportBranding> {
+  return adminFetch<ReportBranding>(`${brandingBase(slug)}/logo`, {
     method: 'PUT',
     headers: { 'Content-Type': file.type || 'application/octet-stream' },
     body: file,
   });
 }
 
-export function deleteLogo(): Promise<ReportBranding> {
-  return adminFetch<ReportBranding>(`${BRANDING}/logo`, { method: 'DELETE' });
+export function deleteLogo(slug?: string): Promise<ReportBranding> {
+  return adminFetch<ReportBranding>(`${brandingBase(slug)}/logo`, { method: 'DELETE' });
 }
 
 /** The stored logo as an object URL for the preview; the caller revokes it. */
-export async function fetchLogoUrl(): Promise<string | null> {
+export async function fetchLogoUrl(slug?: string): Promise<string | null> {
   const token = getAdminToken();
   if (!token) return null;
-  const response = await fetch(buildApiUrl(`${BRANDING}/logo`), {
+  const response = await fetch(buildApiUrl(`${brandingBase(slug)}/logo`), {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!response.ok) return null;

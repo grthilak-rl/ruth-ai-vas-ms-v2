@@ -175,6 +175,7 @@ def project(state="active"):
     return SimpleNamespace(
         id=uuid.uuid4(), name="HPCL", state=state, stopped_at=None, stopped_by=None, resumed_at=None,
         resumed_by=None, ended_at=None, ended_by=None, lifecycle_snapshot=None, lifecycle_error=None,
+        customer_name=None, logo_file_name=None,
     )
 
 

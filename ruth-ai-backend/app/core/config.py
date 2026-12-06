@@ -335,7 +335,7 @@ class Settings(BaseSettings):
         ),
     )
     # Customer report (Analytics -> Export Data). Branding lives in the
-    # `report_branding` app setting, edited under Settings -> Report branding.
+    # project (customer name, logo), edited under Settings -> Reports / Project.
     customer_report_dir: str = Field(
         default="/evidence/reports",
         description="Where built customer reports are kept for re-download.",

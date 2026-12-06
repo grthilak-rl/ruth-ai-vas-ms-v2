@@ -756,18 +756,21 @@ class ProjectLifecycleService:
         camera_ids: list[str],
         backup_path: str | None = None,
         allow_no_cameras: bool = False,
+        customer_name: str | None = None,
     ) -> LifecycleResult:
         """Open the next project with the cameras `camera_ids` (VAS ids)."""
         async with self._lock.held():
             project, chosen = await self._start_create(
                 by, name=name, confirm_name=confirm_name, camera_ids=camera_ids,
                 backup_path=backup_path, allow_no_cameras=allow_no_cameras,
+                customer_name=customer_name,
             )
             return await self._start_cameras(project, chosen, by=by)
 
     async def _start_create(
         self, by: str, *, name: str, confirm_name: str, camera_ids: list[str],
         backup_path: str | None, allow_no_cameras: bool = False, job_id: uuid.UUID | None = None,
+        customer_name: str | None = None,
     ) -> tuple[Project, set[str]]:
         """Create the project and its camera list, in one commit.
 
@@ -801,6 +804,13 @@ class ProjectLifecycleService:
         )
         self._db.add(project)
         await self._db.flush()
+        # Reports keep the previous customer until an admin changes it;
+        # `customer_name`, when given, replaces the copied name.
+        from app.services.report.branding import copy_branding
+
+        await copy_branding(previous, project, by)
+        if customer_name is not None:
+            project.customer_name = customer_name.strip() or None
         for vas_id in sorted(chosen):
             self._db.add(ProjectCamera(
                 project_id=project.id, device_id=uuid.UUID(known[vas_id].device_id), source="dialog",

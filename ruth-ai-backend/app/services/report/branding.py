@@ -1,10 +1,18 @@
-"""Who the report is for: customer name and logo.
+"""Who a report is for: customer name and logo, per project.
 
-Stored as the `report_branding` app setting and edited by an admin under
-Settings -> Report branding. The logo is a file in ``report_branding_dir``;
-the setting holds only its name, so a restored database never points
-outside that directory. No row means no branding: the cover then shows the
-title alone.
+Each project keeps its own (columns on ``projects``), so a report for a
+past project prints that project's customer, not the current one's. The
+current project's branding is edited under Settings -> Reports, a past
+project's under Settings -> Project. Starting the next project copies the
+previous project's branding (the logo as a new file).
+
+The logo is a file in ``report_branding_dir``; the project holds only its
+name, so a restored database never points outside that directory. Files
+are named per project (``logo-<project id>-<time>-<hex>.png``) and
+replacing or removing one project's logo deletes only that project's old
+files. Before 7 Dec 2026 branding was global and an upload deleted every
+other logo; files from then keep their old names and are deleted only
+when no project names them any more.
 """
 
 import uuid
@@ -12,13 +20,18 @@ from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 
+from typing import TYPE_CHECKING
+
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from app.core.config import get_settings
 from app.core.logging import get_logger
-from app.models.app_setting import REPORT_BRANDING_KEY, AppSetting
+
+if TYPE_CHECKING:
+    from app.models import Project
 
 logger = get_logger(__name__)
 
@@ -50,33 +63,111 @@ class ReportBranding(BaseModel):
         return None
 
 
-async def _row(db: AsyncSession) -> AppSetting | None:
-    return (
-        await db.execute(select(AppSetting).where(AppSetting.key == REPORT_BRANDING_KEY))
-    ).scalars().first()
-
-
-async def get_branding(db: AsyncSession) -> ReportBranding:
-    row = await _row(db)
-    if row is None:
+def branding_of(project: "Project | None") -> ReportBranding:
+    """The project's branding; none without a project."""
+    if project is None:
         return ReportBranding()
-    try:
-        return ReportBranding.model_validate(row.value)
-    except Exception as exc:  # noqa: BLE001
-        logger.error("Stored report branding is unreadable, using none", error=str(exc))
-        return ReportBranding()
+    return ReportBranding(customer_name=project.customer_name, logo_file_name=project.logo_file_name)
 
 
-async def save_branding(db: AsyncSession, branding: ReportBranding, by: str | None) -> ReportBranding:
-    row = await _row(db)
-    value = branding.model_dump()
-    if row is None:
-        db.add(AppSetting(key=REPORT_BRANDING_KEY, value=value, updated_by=by))
-    else:
-        row.value = value
-        row.updated_by = by
+async def get_branding(db: AsyncSession, project: "Project | None" = None) -> ReportBranding:
+    """`project`'s branding, or the site project's (current, or the latest)."""
+    if project is None:
+        from app.core.project_scope import site_project
+
+        project = await site_project(db)
+    return branding_of(project)
+
+
+def _stamp(project: "Project", by: str | None) -> None:
+    project.branding_updated_by = by
+    project.branding_updated_at = datetime.now(timezone.utc)
+
+
+async def set_customer_name(db: AsyncSession, project: "Project", name: str | None, by: str | None) -> None:
+    project.customer_name = (name or "").strip() or None
+    _stamp(project, by)
     await db.commit()
-    return branding
+
+
+async def set_logo(db: AsyncSession, project: "Project", png: bytes, by: str | None) -> str:
+    """Store a prepared logo as `project`'s; its old file goes. Returns the file name."""
+    old = project.logo_file_name
+    name = await run_in_threadpool(write_logo_file, png, project.id)
+    project.logo_file_name = name
+    _stamp(project, by)
+    await db.commit()
+    await _remove_old(db, project, old)
+    return name
+
+
+async def clear_logo(db: AsyncSession, project: "Project", by: str | None) -> None:
+    old = project.logo_file_name
+    project.logo_file_name = None
+    _stamp(project, by)
+    await db.commit()
+    await _remove_old(db, project, old)
+
+
+async def copy_branding(source: "Project | None", target: "Project", by: str | None) -> None:
+    """Give `target` the branding of `source` (Start). The logo is copied to
+    a file of its own, so changing either project later leaves the other.
+    Does not commit: the caller's transaction creates `target`."""
+    if source is None:
+        return
+    target.customer_name = source.customer_name
+    path = branding_of(source).logo_file()
+    if path is not None:
+        target.logo_file_name = await run_in_threadpool(write_logo_file, path.read_bytes(), target.id)
+    if target.customer_name or target.logo_file_name:
+        _stamp(target, by)
+
+
+def _root() -> Path:
+    return Path(get_settings().report_branding_dir)
+
+
+def write_logo_file(png: bytes, project_id: uuid.UUID) -> str:
+    """Write a prepared logo for a project; returns its file name."""
+    root = _root()
+    root.mkdir(parents=True, exist_ok=True)
+    name = f"logo-{project_id}-{datetime.now(timezone.utc):%Y%m%dT%H%M%S}-{uuid.uuid4().hex[:8]}.png"
+    tmp = root / f".{name}.tmp"
+    tmp.write_bytes(png)
+    tmp.replace(root / name)
+    return name
+
+
+async def _remove_old(db: AsyncSession, project: "Project", old: str | None) -> None:
+    """Delete `project`'s logo files except the one it names now.
+
+    Its per-project files, and `old` (a pre-7-Dec name) when no project
+    names it any more. Other projects' files are never touched.
+    """
+    from app.core.project_scope import ALL_PROJECTS
+    from app.models import Project
+
+    keep = project.logo_file_name
+    candidates = {p.name for p in _root().glob(f"logo-{project.id}-*.png")} if _root().is_dir() else set()
+    if old and old != keep:
+        in_use = (
+            await db.execute(
+                select(Project.id).where(Project.logo_file_name == old),
+                execution_options={ALL_PROJECTS: True},
+            )
+        ).first()
+        if in_use is None:
+            candidates.add(old)
+    candidates.discard(keep)
+    await run_in_threadpool(_unlink_all, candidates)
+
+
+def _unlink_all(names: set[str]) -> None:
+    root = _root().resolve()
+    for name in names:
+        path = (root / name).resolve()
+        if path.is_relative_to(root):
+            path.unlink(missing_ok=True)
 
 
 def open_upload(data: bytes, what: str = "logo"):
@@ -118,24 +209,3 @@ def prepare_logo(data: bytes) -> bytes:
     """
     with open_upload(data) as image:
         return encode_png(image, LOGO_MAX_PX)
-
-
-def store_logo(png: bytes) -> str:
-    """Write a prepared logo; returns its file name. Old logos are removed."""
-    root = Path(get_settings().report_branding_dir)
-    root.mkdir(parents=True, exist_ok=True)
-    name = f"logo-{datetime.now(timezone.utc):%Y%m%dT%H%M%S}-{uuid.uuid4().hex[:8]}.png"
-    tmp = root / f".{name}.tmp"
-    tmp.write_bytes(png)
-    tmp.replace(root / name)
-    remove_logos(keep=name)
-    return name
-
-
-def remove_logos(keep: str | None = None) -> None:
-    root = Path(get_settings().report_branding_dir)
-    if not root.is_dir():
-        return
-    for path in root.glob("logo-*.png"):
-        if path.name != keep:
-            path.unlink(missing_ok=True)

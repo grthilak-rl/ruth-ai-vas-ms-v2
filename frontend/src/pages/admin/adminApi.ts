@@ -549,6 +549,8 @@ export interface ProjectSummary {
   resumed_at?: string | null;
   resumed_by?: string | null;
   lifecycle_error?: string | null;
+  /** Customer on this project's reports. */
+  customer_name?: string | null;
   /** Rows tagged with this project, per table (list endpoint only). */
   counts?: Record<string, number> | null;
 }
@@ -589,6 +591,8 @@ export interface StartPreflight {
   cameras: LifecycleCamera[];
   backup_dir: string;
   effects: string[];
+  /** Whose report branding the new project starts with. */
+  branding_from?: { project_name: string; customer_name: string | null; has_logo: boolean } | null;
 }
 
 export function listProjects(): Promise<{
@@ -708,6 +712,8 @@ export function startNextProject(body: {
   confirm_name: string;
   camera_ids: string[];
   allow_no_cameras?: boolean;
+  /** Omitted: the previous project's customer name. */
+  customer_name?: string;
 }): Promise<ProjectJob> {
   return adminFetch(`${PROJECTS}/start`, { method: 'POST', body: JSON.stringify(body) });
 }

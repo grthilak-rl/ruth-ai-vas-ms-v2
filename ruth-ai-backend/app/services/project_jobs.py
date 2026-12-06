@@ -380,6 +380,7 @@ async def _run_start(svc, db, session_factory, job_id, params, by, *, backup_pat
             by, name=params["name"], confirm_name=params["confirm_name"],
             camera_ids=list(chosen), backup_path=backup_path,
             allow_no_cameras=bool(params.get("allow_no_cameras")), job_id=job_id,
+            customer_name=params.get("customer_name"),
         )
     await progress("cameras", None)
     return await svc._start_cameras(project, chosen, by=by)

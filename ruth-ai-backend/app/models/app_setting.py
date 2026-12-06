@@ -24,7 +24,7 @@ from app.models.base import Base, TimestampMixin, generate_uuid
 #: Key under which the site-global shift schedule is stored.
 SHIFT_SCHEDULE_KEY = "shift_schedule"
 
-#: Key under which the customer report branding (name, logo) is stored.
+#: Customer report branding before 7 Dec 2026 (now per project; row kept, unused).
 REPORT_BRANDING_KEY = "report_branding"
 
 #: Key for automatic per-shift customer reports (on/off, settle delay).

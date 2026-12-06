@@ -130,6 +130,12 @@ class AutoReportSettingsIn(BaseModel):
 
 
 class ReportBrandingOut(BaseModel):
+    """One project's report branding."""
+
+    project_name: str | None = None
+    project_slug: str | None = None
+    #: The project is the site's current one (Settings -> Reports edits it).
+    is_current: bool = False
     customer_name: str | None
     has_logo: bool
     updated_by: str | None = None

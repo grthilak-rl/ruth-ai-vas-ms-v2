@@ -11,6 +11,7 @@ import {
   setCustomerName,
   uploadLogo,
 } from '../../state/api/customerReports';
+import { useProjectView } from '../../state/project/projectView';
 import { AutoReportsCard } from './AutoReportsCard';
 import { InlineAdminSignIn } from './InlineAdminSignIn';
 import type { SettingsOutletContext } from './SettingsLayout';
@@ -18,12 +19,14 @@ import '../admin/AdminPages.css';
 import './SettingsBrandingTab.css';
 
 /**
- * Settings -> Report branding. Path: /settings/branding.
+ * Settings -> Reports. Path: /settings/branding.
  *
  * The customer name and logo on the customer report's cover and page
- * headers. Admin-only; the whole tab is gated inline because there is
- * nothing to show signed out. The logo is checked here (type, size) for a
- * quick answer, and again on the server, which re-encodes it.
+ * headers, per project. This tab edits the current project's; a past
+ * project's is edited from Settings -> Project (Edit branding), with the
+ * same BrandingEditor. Admin-only; the whole tab is gated inline because
+ * there is nothing to show signed out. The logo is checked here (type,
+ * size) for a quick answer, and again on the server, which re-encodes it.
  */
 
 const ACCEPTED = ['image/png', 'image/jpeg'];
@@ -41,7 +44,7 @@ export function SettingsBrandingTab() {
       <section className="admin-card">
         <h2 className="admin-card__title">Report branding</h2>
         <p className="admin-card__subtitle">
-          The customer name and logo shown on customer reports.
+          The customer name and logo shown on the current project's customer reports.
         </p>
         <InlineAdminSignIn capability="change the report branding" expired={sessionExpired} />
       </section>
@@ -49,15 +52,21 @@ export function SettingsBrandingTab() {
   }
   return (
     <>
-      <BrandingForm />
+      <BrandingEditor />
       <AutoReportsCard />
     </>
   );
 }
 
-function BrandingForm() {
+/**
+ * One project's report branding: the current project's without `slug`
+ * (Settings -> Reports), that project's with one (Settings -> Project).
+ */
+export function BrandingEditor({ slug }: { slug?: string } = {}) {
   const queryClient = useQueryClient();
-  const branding = useQuery({ queryKey: ['report-branding'], queryFn: getReportBranding });
+  const queryKey = ['report-branding', slug ?? 'current'];
+  const branding = useQuery({ queryKey, queryFn: () => getReportBranding(slug) });
+  const { viewed } = useProjectView();
 
   const [name, setName] = useState('');
   const [nameSaved, setNameSaved] = useState(false);
@@ -77,7 +86,7 @@ function BrandingForm() {
     let url: string | null = null;
     let cancelled = false;
     if (hasLogo) {
-      fetchLogoUrl().then((u) => {
+      fetchLogoUrl(slug).then((u) => {
         if (cancelled) {
           if (u) URL.revokeObjectURL(u);
           return;
@@ -92,10 +101,15 @@ function BrandingForm() {
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [hasLogo, updatedAt]);
+  }, [hasLogo, updatedAt, slug]);
 
-  const refresh = (data: Awaited<ReturnType<typeof getReportBranding>>) =>
-    queryClient.setQueryData(['report-branding'], data);
+  const refresh = (data: Awaited<ReturnType<typeof getReportBranding>>) => {
+    queryClient.setQueryData(queryKey, data);
+    // The other editor of the same project (current vs by slug) and the
+    // project list's customer column.
+    queryClient.invalidateQueries({ queryKey: ['report-branding'] });
+    queryClient.invalidateQueries({ queryKey: ['admin', 'projects', 'list'] });
+  };
 
   const saveName = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -103,7 +117,7 @@ function BrandingForm() {
     setError(null);
     setNameSaved(false);
     try {
-      refresh(await setCustomerName(name.trim()));
+      refresh(await setCustomerName(name.trim(), slug));
       setNameSaved(true);
     } catch (e: unknown) {
       setError(errorText(e, 'Could not save the name'));
@@ -127,7 +141,7 @@ function BrandingForm() {
     }
     setBusy(true);
     try {
-      refresh(await uploadLogo(file));
+      refresh(await uploadLogo(file, slug));
     } catch (e: unknown) {
       setError(errorText(e, 'Could not upload the logo'));
     } finally {
@@ -139,7 +153,7 @@ function BrandingForm() {
     setBusy(true);
     setError(null);
     try {
-      refresh(await deleteLogo());
+      refresh(await deleteLogo(slug));
     } catch (e: unknown) {
       setError(errorText(e, 'Could not remove the logo'));
     } finally {
@@ -158,13 +172,27 @@ function BrandingForm() {
     );
   }
 
+  const projectName = branding.data?.project_name;
+  const viewingOther =
+    !slug && viewed && branding.data?.project_slug && viewed.slug !== branding.data.project_slug;
+
   return (
-    <section className="admin-card branding">
-      <h2 className="admin-card__title">Report branding</h2>
+    <section className={slug ? 'branding branding--inline' : 'admin-card branding'}>
+      <h2 className="admin-card__title">
+        Report branding{projectName ? `: ${projectName}` : ''}
+        {!slug && branding.data?.is_current ? ' (current project)' : ''}
+      </h2>
       <p className="admin-card__subtitle">
-        Shown on the cover and in the page headers of every customer report generated from now
-        on. Reports already generated keep the branding they were built with.
+        Shown on the cover and in the page headers of {projectName ? `${projectName}'s` : 'the'}{' '}
+        customer reports generated from now on, including regenerated ones. Reports already
+        generated keep the branding they were built with.
       </p>
+      {viewingOther && (
+        <p className="admin-muted" role="note">
+          You are viewing {viewed.name}; this edits the current project, {projectName}. A past
+          project's branding is edited from Settings → Project (Edit branding).
+        </p>
+      )}
 
       {error && <p className="admin-login__error" role="alert">{error}</p>}
 

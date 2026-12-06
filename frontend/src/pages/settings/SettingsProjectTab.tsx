@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { Fragment, useMemo, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useOutletContext } from 'react-router-dom';
 import {
@@ -14,6 +14,7 @@ import { formatDateTime } from '../admin/format';
 import { useProjectView } from '../../state/project/projectView';
 import { projectQueryKeys, type ProjectBrief } from '../../state/project/projectsApi';
 import { formatDay } from '../../components/project/projectPages';
+import { BrandingEditor } from './SettingsBrandingTab';
 import { InlineAdminSignIn } from './InlineAdminSignIn';
 import { ProjectCamerasCard } from './ProjectCamerasCard';
 import { ProjectJobProgress } from './ProjectJobProgress';
@@ -36,6 +37,8 @@ import './SettingsProjectTab.css';
  * - Signed in as admin: Stop / Resume / End the current project, and once it
  *   is ended, start the next one with the cameras it should run. Footage
  *   deletion is never un-paused here (Settings -> System does that).
+ * - Signed in as admin: each past project's report branding (customer name,
+ *   logo) is edited here; the current project's under Settings -> Reports.
  */
 
 const TABLE_LABELS: Record<string, string> = {
@@ -89,9 +92,10 @@ export function SettingsProjectTab() {
 // Every project, with Open
 // ---------------------------------------------------------------------------
 
-function ProjectsTable({ admin }: { admin?: ProjectSummary[] }) {
+export function ProjectsTable({ admin }: { admin?: ProjectSummary[] }) {
   const { projects, viewed, current, openProject, exitProject } = useProjectView();
   const byId = useMemo(() => new Map((admin ?? []).map((p) => [p.id, p])), [admin]);
+  const [editing, setEditing] = useState<string | null>(null);
 
   return (
     <section className="admin-card">
@@ -117,22 +121,37 @@ function ProjectsTable({ admin }: { admin?: ProjectSummary[] }) {
                 <th scope="col">Project</th>
                 <th scope="col">Started</th>
                 <th scope="col">Ended</th>
+                {admin && <th scope="col">Customer</th>}
                 {admin && <th scope="col">Data</th>}
                 <th scope="col" aria-label="Actions" />
               </tr>
             </thead>
             <tbody>
               {projects.map((p) => (
-                <ProjectRow
-                  key={p.id}
-                  project={p}
-                  summary={byId.get(p.id)}
-                  showCounts={!!admin}
-                  isViewed={viewed?.id === p.id}
-                  isCurrent={current?.id === p.id}
-                  onOpen={() => openProject(p.slug)}
-                  onBack={exitProject}
-                />
+                <Fragment key={p.id}>
+                  <ProjectRow
+                    project={p}
+                    summary={byId.get(p.id)}
+                    showCounts={!!admin}
+                    isViewed={viewed?.id === p.id}
+                    isCurrent={current?.id === p.id}
+                    isEditing={editing === p.slug}
+                    onOpen={() => openProject(p.slug)}
+                    onBack={exitProject}
+                    onEditBranding={
+                      admin && current?.id !== p.id
+                        ? () => setEditing(editing === p.slug ? null : p.slug)
+                        : undefined
+                    }
+                  />
+                  {admin && editing === p.slug && (
+                    <tr className="project-list__branding">
+                      <td colSpan={6}>
+                        <BrandingEditor slug={p.slug} />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               ))}
             </tbody>
           </table>
@@ -148,16 +167,21 @@ function ProjectRow({
   showCounts,
   isViewed,
   isCurrent,
+  isEditing = false,
   onOpen,
   onBack,
+  onEditBranding,
 }: {
   project: ProjectBrief;
   summary?: ProjectSummary;
   showCounts: boolean;
   isViewed: boolean;
   isCurrent: boolean;
+  isEditing?: boolean;
   onOpen: () => void;
   onBack: () => void;
+  /** Past projects, admin only; the current one is edited in Settings -> Reports. */
+  onEditBranding?: () => void;
 }) {
   return (
     <tr className={isViewed ? 'project-list__row--viewed' : undefined}>
@@ -171,8 +195,19 @@ function ProjectRow({
       </td>
       <td>{formatDay(project.started_at)}</td>
       <td>{project.ended_at ? formatDay(project.ended_at) : '—'}</td>
+      {showCounts && <td>{summary?.customer_name || '—'}</td>}
       {showCounts && <td>{countsText(summary?.counts)}</td>}
       <td className="project-list__action">
+        {onEditBranding && (
+          <button
+            type="button"
+            className="admin-button admin-button--secondary"
+            aria-expanded={isEditing}
+            onClick={onEditBranding}
+          >
+            {isEditing ? 'Close branding' : 'Edit branding'}
+          </button>
+        )}{' '}
         {isViewed ? (
           <button type="button" className="admin-button admin-button--secondary" onClick={onBack}>
             Back to current
@@ -251,6 +286,8 @@ export function StartNextProject({
   // Dev was started with no cameras on 17 Nov).
   const [chosen, setChosen] = useState<string[]>([]);
   const [noCameras, setNoCameras] = useState(false);
+  // null: not edited, keep the previous project's customer name.
+  const [customer, setCustomer] = useState<string | null>(null);
 
   const preflight = useQuery({
     queryKey: ['admin', 'projects', 'start-preflight', chosen],
@@ -266,6 +303,7 @@ export function StartNextProject({
         confirm_name: confirmName.trim(),
         camera_ids: chosen,
         allow_no_cameras: chosen.length === 0 && noCameras,
+        ...(customer !== null ? { customer_name: customer.trim() } : {}),
       }),
     onSuccess: (job) => {
       onQueued(job);
@@ -273,6 +311,7 @@ export function StartNextProject({
       setConfirmName('');
       setChosen([]);
       setNoCameras(false);
+      setCustomer(null);
       queryClient.invalidateQueries({ queryKey: ['admin', 'projects'] });
       queryClient.invalidateQueries({ queryKey: projectQueryKeys.list });
     },
@@ -347,6 +386,26 @@ export function StartNextProject({
           autoComplete="off"
         />
       </label>
+
+      {preflight.data?.branding_from && (
+        <label className="admin-field">
+          <span className="admin-field__label">Customer name on reports</span>
+          <input
+            className="admin-field__input"
+            type="text"
+            value={customer ?? preflight.data.branding_from.customer_name ?? ''}
+            maxLength={120}
+            placeholder="e.g. the client's company name"
+            onChange={(e) => setCustomer(e.target.value)}
+            autoComplete="off"
+          />
+          <span className="admin-muted">
+            Copied from {preflight.data.branding_from.project_name}
+            {preflight.data.branding_from.has_logo ? ', with its logo' : ' (no logo)'}. Change the
+            logo after Start in Settings → Reports.
+          </span>
+        </label>
+      )}
 
       <fieldset className="start-project__picker">
         <legend className="admin-field__label">

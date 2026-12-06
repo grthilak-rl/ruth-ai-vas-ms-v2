@@ -311,7 +311,9 @@ async def test_api_queues_and_refuses(client, factory, dev) -> None:
 @pytest.fixture
 async def history(factory):
     """HPCL-like: A whole time, B removed on day 5, C added on day 7; sessions and violations."""
-    t0 = NOW - timedelta(days=10)
+    # 06:00 UTC (11:30 IST): each camera's detections, minutes after t0 + n
+    # days, stay inside one site day whatever time the tests run.
+    t0 = (NOW - timedelta(days=10)).replace(hour=6, minute=0, second=0, microsecond=0)
     async with factory() as db:
         await db.execute(text("UPDATE projects SET state = 'ended', ended_at = now() - interval '20 days'"))
         p = Project(name="Site", slug="site", state=PROJECT_STATE_ACTIVE, started_by="t", started_at=t0)
