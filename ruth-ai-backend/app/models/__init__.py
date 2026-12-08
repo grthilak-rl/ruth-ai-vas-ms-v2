@@ -53,6 +53,7 @@ from app.models.project import (
     Project,
     ProjectCamera,
 )
+from app.models.people_count import PeopleCountHour, PeopleCountMinute
 from app.models.project_job import ProjectJob
 from app.models.project_tag import TAGGED_TABLES, ProjectTagMixin
 from app.models.stream_session import StreamSession
@@ -89,6 +90,8 @@ __all__ = [
     "Event",
     "Violation",
     "Evidence",
+    "PeopleCountMinute",
+    "PeopleCountHour",
     "DeviceInferenceIntent",
     "ViolationExport",
     "EXPORT_BUILDING",

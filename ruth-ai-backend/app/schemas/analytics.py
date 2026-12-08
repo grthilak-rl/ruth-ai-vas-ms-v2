@@ -275,3 +275,78 @@ class ExportRequest(BaseModel):
     options: ExportOptions = Field(
         default_factory=ExportOptions, description="Format-specific options"
     )
+
+
+# ---------------------------------------------------------------------------
+# People count (GET /analytics/people-count)
+# ---------------------------------------------------------------------------
+
+
+class PeopleCountPoint(BaseModel):
+    """One bucket of one series. Buckets without count data are absent."""
+
+    bucket: datetime = Field(..., description="Bucket start (UTC), on the site's clock")
+    max_count: int = Field(..., description="Highest count in the bucket")
+    avg_count: float = Field(..., description="Average count over the bucket's stored minutes")
+    peak_at: datetime = Field(..., description="When max_count was first reached")
+    samples: int = Field(..., description="Model results the bucket is made of")
+
+
+class PeopleCountSeries(BaseModel):
+    """Count over time for one camera (per manway: one camera at that manway; never combined)."""
+
+    key: str = Field(..., description='Camera ID (group=camera) or "manway|camera ID" (group=area)')
+    label: str = Field(
+        ..., description='Camera name (group=camera); "<manway> · Inside" / "<manway> · At entrance" (group=area)'
+    )
+    area: str | None = Field(None, description="Manway (latest stamped); null if none")
+    camera_id: str | None = Field(None, description="Camera ID")
+    camera_name: str | None = Field(None, description="Camera name (latest stamped)")
+    in_out: str | None = Field(None, description="Camera's role at the manway: IN or OUT (latest stamped)")
+    role: str | None = Field(None, description='"Inside" (IN), "At entrance" (OUT), else null')
+    points: list[PeopleCountPoint] = Field(default_factory=list, description="Buckets with data")
+
+
+class PeopleCountShiftPeak(BaseModel):
+    """Peak of one series in one shift occurrence."""
+
+    key: str = Field(..., description="Series key")
+    label: str = Field(..., description="Series label")
+    shift_day: str = Field(..., description="Shift day (YYYY-MM-DD)")
+    shift: str = Field(..., description='Shift name ("Continuous" without shifts)')
+    shift_start: datetime = Field(..., description="Shift start (UTC)")
+    shift_end: datetime = Field(..., description="Shift end (UTC)")
+    max_count: int = Field(..., description="Peak count in the shift")
+    peak_at: datetime = Field(..., description="When the peak was first reached")
+    avg_count: float = Field(..., description="Average count over the shift's data")
+
+
+class PeopleCountCamera(BaseModel):
+    """A camera with no count data in the period (not running a count model)."""
+
+    camera_id: str = Field(..., description="Camera ID")
+    camera_name: str = Field(..., description="Camera name")
+    area: str | None = Field(None, description="Manway")
+
+
+class PeopleCountResponse(BaseModel):
+    """Response for GET /api/v1/analytics/people-count."""
+
+    time_range: TimeRange = Field(..., description="Requested range")
+    granularity: Literal["minute", "hour", "day"] = Field(
+        ..., description="Granularity used (minute/hour fall back to coarser ones for long ranges)"
+    )
+    group: Literal["camera", "area"] = Field(..., description="Series per camera or per manway")
+    source: Literal["minutes", "hours"] = Field(
+        ..., description="minutes inside minute retention (90 days), else the hourly rollup"
+    )
+    model_id: str = Field(..., description="Count model")
+    timezone: str = Field(..., description="Site time zone used for buckets and shifts")
+    series: list[PeopleCountSeries] = Field(default_factory=list, description="Series with data")
+    shift_peaks: list[PeopleCountShiftPeak] = Field(
+        default_factory=list, description="Peak per series and shift occurrence, newest first"
+    )
+    no_data: list[PeopleCountCamera] = Field(
+        default_factory=list, description="Cameras in scope with no count data in the period"
+    )
+    generated_at: datetime = Field(..., description="When the response was built")

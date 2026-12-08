@@ -12,6 +12,9 @@ import type {
   ViolationTrendsResponse,
   DeviceStatusResponse,
   ExportRequest,
+  PeopleCountGranularity,
+  PeopleCountGroup,
+  PeopleCountResponse,
 } from '../types/analytics';
 
 /**
@@ -73,6 +76,33 @@ export async function getViolationTrends(
     throw new Error(`Failed to fetch violation trends: ${response.status}`);
   }
 
+  return response.json();
+}
+
+/**
+ * People count over time, per camera or manway, and the peak per shift.
+ *
+ * GET /api/v1/analytics/people-count
+ */
+export async function getPeopleCount(params: {
+  from: string;
+  to: string;
+  granularity: PeopleCountGranularity;
+  group: PeopleCountGroup;
+  area?: string | null;
+}): Promise<PeopleCountResponse> {
+  const q = new URLSearchParams({
+    from: params.from,
+    to: params.to,
+    granularity: params.granularity,
+    group: params.group,
+  });
+  if (params.area) q.set('area', params.area);
+
+  const response = await fetch(`/api/v1/analytics/people-count?${q}`);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch people count: ${response.status}`);
+  }
   return response.json();
 }
 

@@ -74,6 +74,8 @@ from app.models import (
     CustomerReport,
     Event,
     Evidence,
+    PeopleCountHour,
+    PeopleCountMinute,
     Project,
     Violation,
     ViolationExport,
@@ -91,7 +93,10 @@ ALL_PROJECTS = "ruth_all_projects"
 #: stuck session whatever project it was started in, or the device's
 #: one-active-session index would fail on insert instead of being handled.
 #: Readers that want a project's sessions filter them explicitly.
-SCOPED_MODELS = (Violation, Event, Evidence, BookmarkAnalysis, CustomerReport, ViolationExport)
+SCOPED_MODELS = (
+    Violation, Event, Evidence, BookmarkAnalysis, CustomerReport, ViolationExport,
+    PeopleCountMinute, PeopleCountHour,
+)
 
 #: Request paths that honour the view-mode header.
 SCOPED_PATH_PREFIXES = (

@@ -1063,6 +1063,87 @@ def appendix_section(r: ReportData, st: dict) -> list:
     return out
 
 
+def _occupancy_when(r: ReportData, at) -> str:
+    """Peak time, local: the time alone in a one-day or one-shift report."""
+    return at.strftime("%H:%M" if r.single_period else "%a %-d %b, %H:%M")
+
+
+def _occupancy_camera(c) -> str:
+    """'Inside (75130)': the role with the camera name, or the name alone."""
+    return c.label if c.camera_name in c.label else f"{c.label} ({c.camera_name})"
+
+
+def occupancy_section(r: ReportData, st: dict) -> list:
+    """People counted per manway, each camera on its own; only when count data exists."""
+    if not r.occupancy:
+        return []
+    out: list = [
+        Paragraph("Occupancy", st["h1"]),
+        Paragraph(
+            "How many people the people-count model saw at each manway, per camera: Inside "
+            "(the IN camera) and At entrance (the OUT camera). For each, the highest count and "
+            "when it was first reached, and the average.",
+            st["lead"],
+        ),
+        Spacer(1, 6),
+    ]
+    bars = [(f"{a.name} · {c.label}", c.peak) for a in r.occupancy for c in a.cameras]
+    if len(bars) > 1:
+        out += [
+            Paragraph("Peak people per manway camera", st["h2"]),
+            charts.hbars(sorted(bars, key=lambda kv: -kv[1]), CONTENT_W, total=0),  # a peak has no share
+            Spacer(1, 8),
+        ]
+    cam_w = CONTENT_W - 312
+    rows = [["Manway", "Camera", "Peak", "Peak at", "Average"]]
+    for a in r.occupancy:
+        for i, c in enumerate(a.cameras):
+            rows.append([
+                charts._truncate(a.name, FONT, 7.5, 92) if i == 0 else "",
+                charts._truncate(_occupancy_camera(c), FONT, 7.5, cam_w - 8),
+                fmt_int(c.peak),
+                _occupancy_when(r, c.peak_at),
+                f"{c.average:.1f}",
+            ])
+    table = Table(rows, colWidths=[100, cam_w, 50, 112, 50], repeatRows=1)
+    table.setStyle(_grid_style([("ALIGN", (2, 0), (2, -1), "RIGHT"), ("ALIGN", (4, 0), (4, -1), "RIGHT")]))
+    out.append(table)
+
+    shift_rows = [["Manway", "Camera", "Shift", "Hours", "Peak", "Peak at", "Average"]]
+    for a in r.occupancy:
+        first = True
+        for c in a.cameras:
+            for sh in c.shifts:
+                shift_rows.append([
+                    charts._truncate(a.name, FONT, 7.5, 92) if first else "",
+                    charts._truncate(c.label, FONT, 7.5, 82),
+                    charts._truncate(sh.name, FONT, 7.5, 62),
+                    sh.hours_label,
+                    fmt_int(sh.peak),
+                    _occupancy_when(r, sh.peak_at),
+                    f"{sh.average:.1f}",
+                ])
+                first = False
+    if len(shift_rows) > 1:
+        shifts = Table(shift_rows, colWidths=[100, 90, 70, 64, 40, CONTENT_W - 408, 44], repeatRows=1)
+        shifts.setStyle(_grid_style([("ALIGN", (4, 0), (4, -1), "RIGHT"), ("ALIGN", (6, 0), (6, -1), "RIGHT")]))
+        out += [
+            CondPageBreak(160),
+            Paragraph("Peak per shift", st["h2"]),
+            Paragraph("Shift names and hours come from the site's shift schedule.", st["caption"]),
+            shifts,
+        ]
+    out.append(Spacer(1, 6))
+    out.append(Paragraph(
+        f"Times are local ({r.timezone}). Each camera is counted on its own; a manway's cameras "
+        "are not added together, because they can see the same people. A manway with one "
+        "counting camera shows just that one. Only cameras running the people-count model are "
+        "counted; manways without one are not listed.",
+        st["caption"],
+    ))
+    return out
+
+
 #: Section name -> builder. Order is the report's order. A builder that
 #: returns nothing (no shifts, gallery off) adds no page.
 SECTIONS: dict[str, Callable[[ReportData, dict], list]] = {
@@ -1070,6 +1151,7 @@ SECTIONS: dict[str, Callable[[ReportData, dict], list]] = {
     "areas": areas_section,
     "trend": trend_section,
     "where": where_when_section,
+    "occupancy": occupancy_section,
     "gallery": gallery_section,
     "recommendations": recommendations_section,
     "appendix": appendix_section,

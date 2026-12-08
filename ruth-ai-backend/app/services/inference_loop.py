@@ -61,6 +61,7 @@ from app.integrations.unified_runtime.router import RuntimeRouter
 from app.integrations.vas import VASClient
 
 from app.services.camera_model_status import tracker as model_status_tracker
+from app.services.people_count import collector as people_count_collector
 logger = get_logger(__name__)
 
 
@@ -724,6 +725,8 @@ class InferenceLoopService:
                         "frame_height": result.get("frame_height"),
                         "captured_at": asyncio.get_event_loop().time(),
                     }
+                    # Count-only models: fold into the minute (no DB write here).
+                    people_count_collector.observe(device_id, model_id, inference_result)
 
                     # Get or initialize session violation state
                     if session_id not in self._violation_state:
@@ -1217,6 +1220,8 @@ class InferenceLoopService:
         self._latest_model_detections[(device_id, model_id)] = entry
         if is_primary:
             self._latest_detections[device_id] = entry
+        # Count-only models: fold into the minute (no DB write here).
+        people_count_collector.observe(device_id, model_id, result["result"])
         return True
 
     def _request_config(

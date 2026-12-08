@@ -237,6 +237,48 @@ class ProjectToDate:
 
 
 @dataclass
+class OccupancyShift:
+    """A camera's peak in one shift of the schedule, over the whole period."""
+
+    name: str
+    #: "HH:MM–HH:MM".
+    hours_label: str
+    peak: int
+    #: Local.
+    peak_at: datetime
+    average: float
+
+
+@dataclass
+class CameraOccupancy:
+    """People counted by one camera at a manway (count-only models such as people_count)."""
+
+    #: "Inside" (IN camera), "At entrance" (OUT camera); the camera name
+    #: when it has no role (or "Inside (name)" when two share one).
+    label: str
+    camera_name: str
+    peak: int
+    #: Local; when the peak was first reached.
+    peak_at: datetime
+    #: Mean of the per-minute averages (per-hour, past minute retention).
+    average: float
+    #: In schedule order; empty without shifts (continuous mode).
+    shifts: list[OccupancyShift] = field(default_factory=list)
+
+
+@dataclass
+class AreaOccupancy:
+    """A manway's counting cameras, each on its own: never combined into one number.
+
+    A manway with one counting camera has just that one.
+    """
+
+    name: str
+    #: Inside first, then At entrance, then others by name.
+    cameras: list[CameraOccupancy]
+
+
+@dataclass
 class ReportData:
     branding: ReportBranding
     project_name: str | None
@@ -275,6 +317,8 @@ class ReportData:
     monitored_camera_hours: float | None = None
     #: Whose product prepared the report (white-label brand), as of building it.
     product: ReportProductBrand = field(default_factory=ReportProductBrand.builtin)
+    #: People count per manway and camera (``load_occupancy``); empty hides the section.
+    occupancy: list[AreaOccupancy] = field(default_factory=list)
 
     @property
     def incidents_per_camera_hour(self) -> float | None:
@@ -938,7 +982,82 @@ async def load_report(
         shift=shift,
     )
     report.monitored_camera_hours = await _monitored_hours(db, project, start, end, camera_ids)
+    report.occupancy = await load_occupancy(db, project, start, end, schedule, camera_ids)
     return report
+
+
+#: Camera order within a manway.
+_ROLE_ORDER = {"Inside": 0, "At entrance": 1}
+
+
+def build_occupancy(
+    totals: Sequence[dict],
+    by_shift: Sequence[dict],
+    schedule: ShiftSchedule,
+) -> list[AreaOccupancy]:
+    """Occupancy per manway and camera from people_count.aggregate rows (group=area).
+
+    ``totals``: by=all; ``by_shift``: by=shift_name. Manways in name order.
+    """
+    from app.services import people_count as pc
+
+    tz = schedule.tzinfo
+    labels = pc.camera_labels(totals)
+    shifts_on = schedule.mode == "shifts" and bool(schedule.shifts)
+    order = {sh.name: i for i, sh in enumerate(schedule.shifts)} if shifts_on else {}
+    hours = {sh.name: f"{sh.start}–{sh.end}" for sh in schedule.shifts} if shifts_on else {}
+    per_shift: dict[str, list[OccupancyShift]] = {}
+    for r in by_shift:
+        if not shifts_on or r["shift"] not in order:
+            continue
+        per_shift.setdefault(r["key"], []).append(OccupancyShift(
+            name=r["shift"],
+            hours_label=hours[r["shift"]],
+            peak=r["max_count"],
+            peak_at=r["peak_at"].astimezone(tz),
+            average=r["avg_count"],
+        ))
+    areas: dict[str, list[CameraOccupancy]] = {}
+    for r in totals:
+        areas.setdefault(r["area"] or UNASSIGNED_AREA, []).append(CameraOccupancy(
+            label=labels[r["key"]],
+            camera_name=r["name"] or r["key"],
+            peak=r["max_count"],
+            peak_at=r["peak_at"].astimezone(tz),
+            average=r["avg_count"],
+            shifts=sorted(per_shift.get(r["key"], []), key=lambda s: order[s.name]),
+        ))
+    return [
+        AreaOccupancy(name, sorted(cams, key=lambda c: (_ROLE_ORDER.get(c.label.split(" (")[0], 2), c.label)))
+        for name, cams in sorted(areas.items())
+    ]
+
+
+async def load_occupancy(
+    db: AsyncSession,
+    project: Project | None,
+    start: datetime,
+    end: datetime,
+    schedule: ShiftSchedule,
+    camera_ids: list[str] | None = None,
+) -> list[AreaOccupancy]:
+    """The report's Occupancy section; empty (section hidden) without count data."""
+    from app.services import people_count as pc
+
+    if project is None:
+        from app.core.project_scope import site_project
+
+        project = await site_project(db)
+    f = pc.CountFilter(
+        project_id=project.id if project else None,
+        device_ids=tuple(UUID(str(c)) for c in camera_ids or ()),
+    )
+    common = dict(start=start, end=end, schedule=schedule, f=f, source=pc.source_for(start))
+    totals = await pc.aggregate(db, by=pc.BY_ALL, group=pc.GROUP_AREA, **common)
+    if not totals:
+        return []
+    by_shift = await pc.aggregate(db, by=pc.BY_SHIFT_NAME, group=pc.GROUP_AREA, **common)
+    return build_occupancy(totals, by_shift, schedule)
 
 
 async def _monitored_hours(

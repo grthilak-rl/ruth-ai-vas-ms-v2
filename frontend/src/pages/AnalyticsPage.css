@@ -319,3 +319,28 @@
     font-size: 14px;
   }
 }
+
+/* Violations | Occupancy tabs */
+.analytics-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--color-border, #ddd);
+}
+
+.analytics-tabs__tab {
+  padding: 8px 16px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  color: var(--color-text-secondary, #666);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.analytics-tabs__tab--selected {
+  border-bottom-color: var(--color-primary, #0066cc);
+  color: var(--color-text, #333);
+}

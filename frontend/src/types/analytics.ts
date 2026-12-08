@@ -191,3 +191,60 @@ export interface LineChartSeries {
   data: Array<{ x: Date; y: number }>;
   color?: string;
 }
+
+// ============================================================================
+// People count (GET /api/v1/analytics/people-count)
+// ============================================================================
+
+export type PeopleCountGranularity = 'minute' | 'hour' | 'day';
+export type PeopleCountGroup = 'camera' | 'area';
+
+export interface PeopleCountPoint {
+  bucket: string; // ISO 8601, bucket start on the site's clock
+  max_count: number;
+  avg_count: number;
+  peak_at: string; // ISO 8601
+  samples: number;
+}
+
+export interface PeopleCountSeries {
+  key: string; // camera id (group=camera) or "manway|camera id" (group=area)
+  label: string; // camera name; per manway "MW01 · Inside" / "MW01 · At entrance"
+  area: string | null;
+  camera_id: string | null;
+  camera_name: string | null;
+  in_out: string | null; // IN / OUT at the manway
+  role: string | null; // "Inside" (IN), "At entrance" (OUT)
+  points: PeopleCountPoint[]; // buckets with data only: a gap is no data, not zero
+}
+
+export interface PeopleCountShiftPeak {
+  key: string;
+  label: string;
+  shift_day: string; // YYYY-MM-DD
+  shift: string;
+  shift_start: string; // ISO 8601
+  shift_end: string; // ISO 8601
+  max_count: number;
+  peak_at: string; // ISO 8601
+  avg_count: number;
+}
+
+export interface PeopleCountCamera {
+  camera_id: string;
+  camera_name: string;
+  area: string | null;
+}
+
+export interface PeopleCountResponse {
+  time_range: TimeRange;
+  granularity: PeopleCountGranularity; // may be coarser than asked for long ranges
+  group: PeopleCountGroup;
+  source: 'minutes' | 'hours';
+  model_id: string;
+  timezone: string;
+  series: PeopleCountSeries[];
+  shift_peaks: PeopleCountShiftPeak[];
+  no_data: PeopleCountCamera[]; // cameras with no count data in the period
+  generated_at: string; // ISO 8601
+}

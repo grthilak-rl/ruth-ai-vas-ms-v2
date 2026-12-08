@@ -12,10 +12,13 @@
  * - Camera Performance breakdown
  * - Violation Types breakdown
  * - Export Data functionality
+ * - Occupancy tab (?tab=occupancy): people count over time and peak per shift
  */
 
+type AnalyticsTab = 'violations' | 'occupancy';
+
 import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   TimeRangeSelector,
   AnalyticsSummaryCards,
@@ -23,6 +26,7 @@ import {
   ViolationsOverTimeChart,
   StatusDistributionChart,
   ExecutiveSummaryCards,
+  PeopleCountPanel,
   type BarChartData,
 } from '../components/analytics';
 import { ErrorState } from '../components/ui';
@@ -36,6 +40,7 @@ import type {
   TimeRange,
 } from '../types/analytics';
 import { useProjectView } from '../state/project/projectView';
+import { PROJECT_PARAM } from '../state/project/viewProject';
 import './AnalyticsPage.css';
 
 /**
@@ -56,6 +61,15 @@ export function AnalyticsPage() {
 }
 
 function AnalyticsPageContent({ period }: { period?: { from: Date; to: Date } }) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab: AnalyticsTab = searchParams.get('tab') === 'occupancy' ? 'occupancy' : 'violations';
+  const setTab = (next: AnalyticsTab) => {
+    const params = new URLSearchParams(next === 'occupancy' ? { tab: 'occupancy' } : {});
+    // Keep the viewed project (project view mode) when switching tabs.
+    const project = searchParams.get(PROJECT_PARAM);
+    if (project) params.set(PROJECT_PARAM, project);
+    setSearchParams(params, { replace: true });
+  };
   const [preset, setPreset] = useState<TimeRangePreset>(period ? 'custom' : '24h');
   const [customFrom, setCustomFrom] = useState<Date | undefined>(period?.from);
   const [customTo, setCustomTo] = useState<Date | undefined>(period?.to);
@@ -191,19 +205,6 @@ function AnalyticsPageContent({ period }: { period?: { from: Date; to: Date } })
   const isStale = staleness !== null && staleness > 300; // > 5 minutes
   const showStalenessIndicator = staleness !== null && staleness > 60; // > 1 minute
 
-  // Error state
-  if (isError) {
-    return (
-      <div className="analytics-page">
-        <ErrorState
-          message="Unable to load analytics data"
-          hint="Could not retrieve analytics summary. This may be a temporary issue."
-          onRetry={handleRetry}
-        />
-      </div>
-    );
-  }
-
   return (
     <div className="analytics-page">
       {isStale && (
@@ -255,91 +256,128 @@ function AnalyticsPageContent({ period }: { period?: { from: Date; to: Date } })
         </div>
       </div>
 
-      {/* Executive Summary Cards (Hero KPIs) */}
-      <ExecutiveSummaryCards
-        summary={data}
-        timeRange={currentTimeRange}
-        isLoading={isLoading}
-        systemHealth={systemHealth}
-      />
+      <div className="analytics-tabs" role="tablist" aria-label="Analytics view">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'violations'}
+          className={`analytics-tabs__tab ${tab === 'violations' ? 'analytics-tabs__tab--selected' : ''}`}
+          onClick={() => setTab('violations')}
+        >
+          Violations
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'occupancy'}
+          className={`analytics-tabs__tab ${tab === 'occupancy' ? 'analytics-tabs__tab--selected' : ''}`}
+          onClick={() => setTab('occupancy')}
+        >
+          Occupancy
+        </button>
+      </div>
 
-      {/* Detailed Summary Cards */}
-      <AnalyticsSummaryCards
-        totals={data?.totals ?? null}
-        comparison={data?.comparison ?? null}
-        isLoading={isLoading}
-        isError={false}
-      />
-
-      {/* Empty state */}
-      {!isLoading && data && data.totals.violations_total === 0 && (
-        <div className="analytics-page__empty">
-          <h2>No violations in the selected time range</h2>
-          <p>
-            Try a different time range or check the Violations page with a wider
-            date filter.
-          </p>
-          <Link to="/alerts" className="analytics-page__link-btn">
-            View Violations →
-          </Link>
-        </div>
+      {tab === 'occupancy' && currentTimeRange && (
+        <PeopleCountPanel from={currentTimeRange.from} to={currentTimeRange.to} />
       )}
 
-      {/* Charts - only show if we have data */}
-      {!isLoading && data && data.totals.violations_total > 0 && (
+      {tab === 'violations' && isError && (
+        <ErrorState
+          message="Unable to load analytics data"
+          hint="Could not retrieve analytics summary. This may be a temporary issue."
+          onRetry={handleRetry}
+        />
+      )}
+
+      {tab === 'violations' && !isError && (
         <>
-          {/* Primary Charts Row: Violations Over Time + Status Distribution */}
-          <div className="analytics-page__primary-charts">
-            <div className="analytics-page__chart-card analytics-page__chart-card--wide">
-              <h2 className="analytics-page__chart-title">
-                Violations Over Time
-              </h2>
-              <ViolationsOverTimeChart
-                timeSeries={data.time_series}
-                granularity={granularity}
-                isLoading={isLoading}
-              />
-            </div>
+        {/* Executive Summary Cards (Hero KPIs) */}
+        <ExecutiveSummaryCards
+          summary={data}
+          timeRange={currentTimeRange}
+          isLoading={isLoading}
+          systemHealth={systemHealth}
+        />
 
-            <div className="analytics-page__chart-card analytics-page__chart-card--narrow">
-              <h2 className="analytics-page__chart-title">By Status</h2>
-              <StatusDistributionChart
-                byStatus={data.by_status}
-                total={data.totals.violations_total}
-                isLoading={isLoading}
-              />
-            </div>
+        {/* Detailed Summary Cards */}
+        <AnalyticsSummaryCards
+          totals={data?.totals ?? null}
+          comparison={data?.comparison ?? null}
+          isLoading={isLoading}
+          isError={false}
+        />
+
+        {/* Empty state */}
+        {!isLoading && data && data.totals.violations_total === 0 && (
+          <div className="analytics-page__empty">
+            <h2>No violations in the selected time range</h2>
+            <p>
+              Try a different time range or check the Violations page with a wider
+              date filter.
+            </p>
+            <Link to="/alerts" className="analytics-page__link-btn">
+              View Violations →
+            </Link>
           </div>
+        )}
 
-          {/* Secondary Charts Row: By Camera + By Type */}
-          <div className="analytics-page__charts">
-            <div className="analytics-page__chart-card">
-              <h2 className="analytics-page__chart-title">
-                By Camera (Top 5)
-              </h2>
-              <SimpleBarChart
-                data={cameraChartData}
-                maxItems={5}
-                isLoading={isLoading}
-                isError={false}
-              />
-              <div className="analytics-page__chart-footer">
-                <Link to="/analytics/cameras">View All Cameras →</Link>
+        {/* Charts - only show if we have data */}
+        {!isLoading && data && data.totals.violations_total > 0 && (
+          <>
+            {/* Primary Charts Row: Violations Over Time + Status Distribution */}
+            <div className="analytics-page__primary-charts">
+              <div className="analytics-page__chart-card analytics-page__chart-card--wide">
+                <h2 className="analytics-page__chart-title">
+                  Violations Over Time
+                </h2>
+                <ViolationsOverTimeChart
+                  timeSeries={data.time_series}
+                  granularity={granularity}
+                  isLoading={isLoading}
+                />
+              </div>
+
+              <div className="analytics-page__chart-card analytics-page__chart-card--narrow">
+                <h2 className="analytics-page__chart-title">By Status</h2>
+                <StatusDistributionChart
+                  byStatus={data.by_status}
+                  total={data.totals.violations_total}
+                  isLoading={isLoading}
+                />
               </div>
             </div>
 
-            <div className="analytics-page__chart-card">
-              <h2 className="analytics-page__chart-title">
-                By Violation Type
-              </h2>
-              <SimpleBarChart
-                data={typeChartData}
-                maxItems={10}
-                isLoading={isLoading}
-                isError={false}
-              />
+            {/* Secondary Charts Row: By Camera + By Type */}
+            <div className="analytics-page__charts">
+              <div className="analytics-page__chart-card">
+                <h2 className="analytics-page__chart-title">
+                  By Camera (Top 5)
+                </h2>
+                <SimpleBarChart
+                  data={cameraChartData}
+                  maxItems={5}
+                  isLoading={isLoading}
+                  isError={false}
+                />
+                <div className="analytics-page__chart-footer">
+                  <Link to="/analytics/cameras">View All Cameras →</Link>
+                </div>
+              </div>
+
+              <div className="analytics-page__chart-card">
+                <h2 className="analytics-page__chart-title">
+                  By Violation Type
+                </h2>
+                <SimpleBarChart
+                  data={typeChartData}
+                  maxItems={10}
+                  isLoading={isLoading}
+                  isError={false}
+                />
+              </div>
             </div>
-          </div>
+          </>
+        )}
         </>
       )}
     </div>

@@ -346,6 +346,19 @@ class Settings(BaseSettings):
         le=365,
         description="How long a built report stays downloadable before it is swept.",
     )
+    # People count history (app/services/people_count.py).
+    people_count_minute_retention_days: int = Field(
+        default=90,
+        ge=1,
+        le=366,
+        description="How long per-minute people counts are kept.",
+    )
+    people_count_hour_retention_days: int = Field(
+        default=730,
+        ge=1,
+        le=3660,
+        description="How long the hourly people-count rollup is kept.",
+    )
     customer_report_max_days: int = Field(
         default=92,
         ge=1,

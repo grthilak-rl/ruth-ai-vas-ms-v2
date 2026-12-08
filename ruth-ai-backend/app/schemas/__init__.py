@@ -31,6 +31,11 @@ from app.schemas.analytics import (
     TypeBreakdown,
     ViolationTrendBucket,
     ViolationTrendsResponse,
+    PeopleCountCamera,
+    PeopleCountPoint,
+    PeopleCountResponse,
+    PeopleCountSeries,
+    PeopleCountShiftPeak,
 )
 from app.schemas.project import (
     ProjectBrief,
@@ -160,6 +165,11 @@ __all__ = [
     "TypeBreakdown",
     "ViolationTrendBucket",
     "ViolationTrendsResponse",
+    "PeopleCountCamera",
+    "PeopleCountPoint",
+    "PeopleCountResponse",
+    "PeopleCountSeries",
+    "PeopleCountShiftPeak",
     # Models schemas
     "ModelStatusInfo",
     "ModelsStatusResponse",

@@ -2,7 +2,8 @@
 
 A project is a label on rows, not a place rows are moved to. The tagged
 tables are violations, events, evidence, stream_sessions,
-bookmark_analyses, customer_reports and violation_exports.
+bookmark_analyses, customer_reports, violation_exports and the people
+count history (people_count_minutes, people_count_hours).
 
 Writing
 -------
@@ -60,6 +61,8 @@ TAGGED_TABLES = (
     "bookmark_analyses",
     "customer_reports",
     "violation_exports",
+    "people_count_minutes",
+    "people_count_hours",
 )
 
 event.listen(

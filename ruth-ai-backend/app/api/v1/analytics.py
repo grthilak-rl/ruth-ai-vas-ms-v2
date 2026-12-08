@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta, timezone
 from types import SimpleNamespace
 from typing import Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Query, status
 from sqlalchemy import func, select
@@ -43,7 +44,14 @@ from app.schemas import (
     TypeBreakdown,
     ViolationTrendBucket,
     ViolationTrendsResponse,
+    PeopleCountCamera,
+    PeopleCountPoint,
+    PeopleCountResponse,
+    PeopleCountSeries,
+    PeopleCountShiftPeak,
 )
+from app.services import people_count as pc
+from app.services.shift_service import ShiftService
 from app.services.export_service import ExportService
 from app.services.incidents import GroupingRule, Incident, load_grouping_rule
 from app.services.violation_labels import ViolationLabeler
@@ -445,6 +453,138 @@ async def get_violations_trends(
         time_range=TimeRange(from_=from_time, to=to_time),
         granularity=granularity,
         data=data,
+        generated_at=now,
+    )
+
+
+#: Longest range served at each granularity; longer ranges use the next one up.
+PEOPLE_COUNT_MAX_SPAN = {"minute": timedelta(days=2), "hour": timedelta(days=93)}
+
+
+def people_count_granularity(granularity: str, source: str, span: timedelta) -> str:
+    if granularity == "minute" and (source != pc.SOURCE_MINUTES or span > PEOPLE_COUNT_MAX_SPAN["minute"]):
+        granularity = "hour"
+    if granularity == "hour" and span > PEOPLE_COUNT_MAX_SPAN["hour"]:
+        granularity = "day"
+    return granularity
+
+
+#: Per manway: Inside, then At entrance, then cameras without a role.
+_ROLE_ORDER = {"Inside": 0, "At entrance": 1}
+
+
+def _series_order(series: list[PeopleCountSeries], group: str) -> list[PeopleCountSeries]:
+    if group == "camera":
+        return series
+    return sorted(series, key=lambda s: (s.area or pc.UNASSIGNED_AREA, _ROLE_ORDER.get(s.role or "", 2), s.label))
+
+
+def _device_area(d: Device) -> str | None:
+    return (d.manway or "").strip() or None
+
+
+@router.get(
+    "/analytics/people-count",
+    response_model=PeopleCountResponse,
+    status_code=status.HTTP_200_OK,
+    summary="People count over time",
+    description=(
+        "Max and average people count per camera over time, and the peak per shift, from "
+        "count-only models (people_count). group=area keeps each manway's cameras apart, "
+        "labelled Inside (IN) and At entrance (OUT); they are never combined. Buckets and shifts follow the "
+        "site's shift schedule and time zone. Cameras with no count data are listed in "
+        "no_data, never reported as zero."
+    ),
+    responses={
+        200: {"model": PeopleCountResponse, "description": "People count history"},
+        500: {"model": ErrorResponse, "description": "Internal server error"},
+    },
+)
+async def get_people_count(
+    db: DBSession,
+    scope: ProjectScopeDep,
+    from_time: datetime | None = Query(None, alias="from", description="Start of time range (ISO 8601)"),
+    to_time: datetime | None = Query(None, alias="to", description="End of time range (ISO 8601)"),
+    granularity: Literal["minute", "hour", "day"] = Query("hour", description="Time bucket granularity"),
+    group: Literal["camera", "area"] = Query("camera", description="Series per camera, or per manway and camera (Inside / At entrance)"),
+    camera_id: list[UUID] | None = Query(None, description="Only these cameras (repeatable)"),
+    area: str | None = Query(None, max_length=64, description="Only this manway"),
+    model_id: str = Query(pc.DEFAULT_COUNT_MODEL, max_length=64, description="Count model"),
+) -> PeopleCountResponse:
+    now = datetime.now(timezone.utc)
+    to_time = to_time or now
+    from_time = from_time or (to_time - timedelta(hours=24))
+    schedule = await ShiftService(db).get_schedule()
+    source = pc.source_for(from_time, now)
+    used = people_count_granularity(granularity, source, to_time - from_time)
+    f = pc.CountFilter(
+        project_id=scope.project_id,
+        model_id=model_id,
+        device_ids=tuple(camera_id or ()),
+        area=area,
+    )
+    common = dict(start=from_time, end=to_time, group=group, schedule=schedule, f=f, source=source)
+
+    rows = await pc.aggregate(db, by=used, **common)
+    labels = pc.camera_labels(rows)
+    series: dict[str, PeopleCountSeries] = {}
+    for r in rows:
+        s = series.get(r["key"])
+        if s is None:
+            s = series[r["key"]] = PeopleCountSeries(key=r["key"], label=r["key"], camera_id=r["device"])
+        # rows are in time order: latest stamp wins
+        s.area, s.camera_name, s.in_out = r["area"], r["name"], r["in_out"]
+        s.role = pc.role_label(r["in_out"])
+        s.label = (
+            (r["name"] or r["key"]) if group == "camera"
+            else f"{r['area'] or pc.UNASSIGNED_AREA} · {labels[r['key']]}"
+        )
+        s.points.append(PeopleCountPoint(
+            bucket=r["bucket"], max_count=r["max_count"], avg_count=round(r["avg_count"], 2),
+            peak_at=r["peak_at"], samples=r["samples"],
+        ))
+
+    shift_peaks = []
+    for r in await pc.aggregate(db, by=pc.BY_SHIFT, **common):
+        if r["shift"] is None:  # schedule changed since; minute outside every shift
+            continue
+        start, end = pc.shift_window(r["shift_day"], r["shift"], schedule)
+        shift_peaks.append(PeopleCountShiftPeak(
+            key=r["key"],
+            label=series[r["key"]].label if r["key"] in series else (r["name"] or r["key"]),
+            shift_day=r["shift_day"].isoformat(),
+            shift=r["shift"],
+            shift_start=start,
+            shift_end=end,
+            max_count=r["max_count"],
+            peak_at=r["peak_at"],
+            avg_count=round(r["avg_count"], 2),
+        ))
+    shift_peaks.sort(key=lambda p: (-p.shift_start.timestamp(), p.label))  # newest shift first
+
+    # Cameras in scope that never counted in the period: "no count data", not zero.
+    with_data = await pc.devices_with_data(db, start=from_time, end=to_time, f=f, source=source)
+    wanted = set(camera_id or ())
+    no_data = []
+    for d in await _member_devices(db, scope, from_time, to_time):
+        if d.id in with_data or (wanted and d.id not in wanted):
+            continue
+        if area is not None and (_device_area(d) or pc.UNASSIGNED_AREA) != area.strip():
+            continue
+        no_data.append(PeopleCountCamera(
+            camera_id=str(d.id), camera_name=d.display_name or d.name, area=_device_area(d),
+        ))
+
+    return PeopleCountResponse(
+        time_range=TimeRange(from_=from_time, to=to_time),
+        granularity=used,
+        group=group,
+        source=source,
+        model_id=model_id,
+        timezone=schedule.timezone,
+        series=_series_order(list(series.values()), group),
+        shift_peaks=shift_peaks,
+        no_data=no_data,
         generated_at=now,
     )
 

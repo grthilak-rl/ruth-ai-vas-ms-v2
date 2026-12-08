@@ -348,6 +348,15 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     except Exception as e:
         logger.error("Failed to start export sweeper", error=str(e))
 
+    # People count history: writes finished minutes, purges daily. Non-fatal.
+    try:
+        from app.services.people_count import collector as people_count_collector
+        from app.services.people_count import purger as people_count_purger
+        people_count_collector.start()
+        people_count_purger.start()
+    except Exception as e:
+        logger.error("Failed to start people count history", error=str(e))
+
     # Automatic per-shift customer reports. Off until an admin switches it
     # on; idle while the project is not active.
     try:
@@ -383,6 +392,16 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             logger.info("Inference loop stopped")
         except Exception as e:
             logger.error("Error stopping inference loop", error=str(e))
+
+    # After the inference loop: nothing feeds the collector any more, so
+    # stopping writes every minute it holds, the ones in progress included.
+    try:
+        from app.services.people_count import collector as people_count_collector
+        from app.services.people_count import purger as people_count_purger
+        await people_count_collector.stop()
+        await people_count_purger.stop()
+    except Exception as e:
+        logger.error("Error stopping people count history", error=str(e))
 
     # Stop the reconciler
     if _reconciler:
