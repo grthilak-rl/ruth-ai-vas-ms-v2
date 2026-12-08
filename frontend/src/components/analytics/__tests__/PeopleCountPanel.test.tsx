@@ -100,15 +100,36 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function respondWith(body: PeopleCountResponse) {
-  fetchMock.mockResolvedValue({ ok: true, json: async () => body });
+/** Count history of the project (per camera, 2 years): which cameras ever counted. */
+function counted(...cameraIds: string[]): PeopleCountResponse {
+  const base = response().series[0];
+  return response({
+    granularity: 'day',
+    series: cameraIds.map((id) => ({ ...base, key: id, camera_id: id })),
+    no_data: [],
+  });
 }
+
+const isHistory = (url: string) => {
+  const q = new URL(url, 'http://x').searchParams;
+  return Date.parse(q.get('to') ?? '') - Date.parse(q.get('from') ?? '') > 365 * 86_400_000;
+};
+
+/** The period's answer, and the project's count history (default: GATE counted earlier). */
+function respondWith(body: PeopleCountResponse, history: PeopleCountResponse = counted('cam-1', 'cam-9')) {
+  fetchMock.mockImplementation(async (url: string) => ({
+    ok: true,
+    json: async () => (isHistory(String(url)) ? history : body),
+  }));
+}
+
+const periodCalls = () => fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => !isHistory(u));
 
 describe('PeopleCountPanel', () => {
   it('asks for the range by hour, per camera', async () => {
     respondWith(response());
     await render();
-    const url = new URL(String(fetchMock.mock.calls[0][0]), 'http://x');
+    const url = new URL(periodCalls()[0], 'http://x');
     expect(url.pathname).toBe('/api/v1/analytics/people-count');
     expect(Object.fromEntries(url.searchParams)).toEqual({
       from: FROM,
@@ -134,6 +155,17 @@ describe('PeopleCountPanel', () => {
     expect(cells).not.toContain('GATE cam');
   });
 
+  it('lists only cameras that counted earlier in the project, not those that never ran People count', async () => {
+    respondWith(response(), counted('cam-1')); // GATE never counted
+    await render();
+    expect(container.querySelector('.people-count__no-data')).toBeNull();
+    expect(container.textContent).not.toContain('GATE cam');
+    // The project history is asked per camera over the hourly rollup's 2 years.
+    const history = fetchMock.mock.calls.map((c) => String(c[0])).find(isHistory);
+    const q = new URL(String(history), 'http://x').searchParams;
+    expect([q.get('granularity'), q.get('group')]).toEqual(['day', 'camera']);
+  });
+
   it('shows "no count data" for a period without any', async () => {
     respondWith(response({ series: [], shift_peaks: [] }));
     await render();
@@ -151,7 +183,7 @@ describe('PeopleCountPanel', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0));
     });
-    const last = new URL(String(fetchMock.mock.calls.at(-1)?.[0]), 'http://x');
+    const last = new URL(String(periodCalls().at(-1)), 'http://x');
     expect(last.searchParams.get('group')).toBe('area');
   });
 

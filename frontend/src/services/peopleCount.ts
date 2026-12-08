@@ -7,7 +7,9 @@
  */
 
 import type {
+  PeopleCountCamera,
   PeopleCountGranularity,
+  PeopleCountResponse,
   PeopleCountSeries,
 } from '../types/analytics';
 
@@ -75,6 +77,37 @@ export function chartRows(series: readonly PeopleCountSeries[]): ChartRow[] {
     }
   }
   return [...rows.values()].sort((a, b) => a.t - b.t);
+}
+
+/**
+ * How far back "has this camera ever counted?" looks: the hourly rollup's
+ * retention (2 years), which covers any project. Requests are scoped to the
+ * viewed project by the X-Ruth-Project header, so only that project counts.
+ */
+export const COUNT_HISTORY_DAYS = 730;
+
+export function countHistoryRange(now: Date = new Date()): { from: string; to: string } {
+  const from = new Date(now.getTime() - COUNT_HISTORY_DAYS * 86_400_000);
+  return { from: from.toISOString(), to: now.toISOString() };
+}
+
+/** Cameras with count data anywhere in a (per-camera) response. */
+export function camerasThatCounted(history: PeopleCountResponse | undefined): Set<string> {
+  return new Set(
+    (history?.series ?? []).map((s) => s.camera_id).filter((id): id is string => Boolean(id))
+  );
+}
+
+/**
+ * "No count data" cameras worth listing: those that have counted at some
+ * point in the project but not in this period. A camera that never ran a
+ * count model is not missing data, so it is not listed.
+ */
+export function missingCountData(
+  noData: readonly PeopleCountCamera[],
+  counted: ReadonlySet<string>
+): PeopleCountCamera[] {
+  return noData.filter((c) => counted.has(c.camera_id));
 }
 
 /** A granularity that keeps the chart readable for the range. */

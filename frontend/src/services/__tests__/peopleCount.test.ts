@@ -12,8 +12,11 @@ import {
   chartRows,
   chartSeries,
   defaultGranularity,
+  camerasThatCounted,
+  countHistoryRange,
   formatSiteTime,
   maxKey,
+  missingCountData,
 } from '../peopleCount';
 
 function series(key: string, points: [string, number, number][]): PeopleCountSeries {
@@ -79,5 +82,27 @@ describe('defaultGranularity / formatSiteTime', () => {
   it('formats in the site time zone', () => {
     expect(formatSiteTime(H10, 'Asia/Kolkata', 'hour')).toContain('10:00');
     expect(formatSiteTime(H10, 'UTC', 'hour')).toContain('04:30');
+  });
+});
+
+describe('cameras missing count data', () => {
+  it('keeps only cameras that counted at some point in the project', () => {
+    const history = {
+      series: [{ ...series('MW01|in', []), camera_id: 'in' }, { ...series('x', []), camera_id: null }],
+    } as unknown as Parameters<typeof camerasThatCounted>[0];
+    const counted = camerasThatCounted(history);
+    expect([...counted]).toEqual(['in']);
+    const noData = [
+      { camera_id: 'in', camera_name: 'MW01_IN', area: 'MW01' },
+      { camera_id: 'out', camera_name: 'MW01_OUT', area: 'MW01' }, // never ran people_count
+    ];
+    expect(missingCountData(noData, counted).map((c) => c.camera_name)).toEqual(['MW01_IN']);
+    expect(camerasThatCounted(undefined).size).toBe(0);
+  });
+
+  it('looks back over the hourly rollup retention (2 years)', () => {
+    const { from, to } = countHistoryRange(new Date('2026-12-09T00:00:00Z'));
+    expect(to).toBe('2026-12-09T00:00:00.000Z');
+    expect(from).toBe('2024-12-09T00:00:00.000Z');
   });
 });

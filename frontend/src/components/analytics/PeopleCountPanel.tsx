@@ -5,8 +5,9 @@
  * backend. Per camera or per manway: a solid line for the bucket's highest
  * count and a dashed line for its average. Per manway, its cameras stay
  * apart, labelled Inside (IN) and At entrance (OUT); they are never combined
- * into one number. Cameras that do not run a count model are listed as "no
- * count data", never drawn as zero.
+ * into one number. Cameras that counted at some point in the project but
+ * not in the period are listed as "no count data", never drawn as zero;
+ * cameras that never ran a count model are not listed.
  */
 
 import { useMemo, useState } from 'react';
@@ -24,13 +25,17 @@ import {
 import { getPeopleCount } from '../../services/analyticsApi';
 import {
   avgKey,
+  camerasThatCounted,
   chartRows,
   chartSeries,
+  countHistoryRange,
   defaultGranularity,
   formatSiteTime,
   maxKey,
+  missingCountData,
 } from '../../services/peopleCount';
 import type {
+  PeopleCountCamera,
   PeopleCountGranularity,
   PeopleCountGroup,
   PeopleCountResponse,
@@ -62,14 +67,26 @@ export function PeopleCountPanel({ from, to }: PeopleCountPanelProps) {
   });
   const data = query.data;
 
-  // Manways known in the period, with or without count data.
+  // Cameras that have counted at some point in the viewed project (the
+  // request carries the project header; switching project resets queries).
+  const history = useQuery({
+    queryKey: ['analytics', 'people-count', 'cameras-that-counted'],
+    queryFn: () => getPeopleCount({ ...countHistoryRange(), granularity: 'day', group: 'camera' }),
+    staleTime: 10 * 60_000,
+  });
+  const noData = useMemo(
+    () => (history.data ? missingCountData(data?.no_data ?? [], camerasThatCounted(history.data)) : []),
+    [data, history.data]
+  );
+
+  // Manways known in the period: with count data, or missing it.
   const areas = useMemo(() => {
     const names = new Set<string>();
     data?.series.forEach((s) => s.area && names.add(s.area));
-    data?.no_data.forEach((c) => c.area && names.add(c.area));
+    noData.forEach((c) => c.area && names.add(c.area));
     if (area) names.add(area);
     return [...names].sort();
-  }, [data, area]);
+  }, [data, noData, area]);
 
   return (
     <div className="people-count">
@@ -125,13 +142,21 @@ export function PeopleCountPanel({ from, to }: PeopleCountPanelProps) {
           Loading people count…
         </div>
       ) : (
-        <PeopleCountContent data={data} asked={asked} />
+        <PeopleCountContent data={data} asked={asked} noData={noData} />
       )}
     </div>
   );
 }
 
-function PeopleCountContent({ data, asked }: { data: PeopleCountResponse; asked: PeopleCountGranularity }) {
+function PeopleCountContent({
+  data,
+  asked,
+  noData,
+}: {
+  data: PeopleCountResponse;
+  asked: PeopleCountGranularity;
+  noData: PeopleCountCamera[];
+}) {
   const drawn = useMemo(() => chartSeries(data.series), [data.series]);
   const rows = useMemo(() => chartRows(drawn.map((d) => d.series)), [drawn]);
   const tz = data.timezone;
@@ -249,11 +274,11 @@ function PeopleCountContent({ data, asked }: { data: PeopleCountResponse; asked:
         </div>
       )}
 
-      {data.no_data.length > 0 && (
+      {noData.length > 0 && (
         <p className="people-count__no-data">
-          <strong>No count data</strong> ({data.no_data.length} camera{data.no_data.length === 1 ? '' : 's'}, not
-          running People count in this period):{' '}
-          {data.no_data.map((c) => c.camera_name).join(', ')}
+          <strong>No count data</strong> in this period ({noData.length} camera{noData.length === 1 ? '' : 's'} that
+          counted earlier in this project):{' '}
+          {noData.map((c) => c.camera_name).join(', ')}
         </p>
       )}
     </>
