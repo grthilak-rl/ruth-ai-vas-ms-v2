@@ -104,6 +104,18 @@ async def test_gpu_comes_from_store_runtime_and_retired_runtime_is_not_asked(mon
     assert asked == [f"{STORE_URL}/health"]
 
 
+async def test_runtime_reading_nvml_reports_device_memory(monkeypatch):
+    _config(monkeypatch)
+    device = {**STORE_HEALTH["gpu_devices"][0], "used_memory_mb": 4035.0, "memory_scope": "device"}
+    _fake_http(monkeypatch, {STORE_URL: {**STORE_HEALTH, "gpu_devices": [device]}})
+
+    gpu = await HardwareService().get_gpu_metrics()
+
+    assert gpu.vram_scope == "device"
+    assert gpu.vram_used_gb == 3.9
+    assert gpu.vram_percent == 17
+
+
 async def test_zero_used_memory_is_a_reading_not_missing(monkeypatch):
     _config(monkeypatch)
     health = {**STORE_HEALTH, "gpu_devices": [{**STORE_HEALTH["gpu_devices"][0], "used_memory_mb": 0}]}

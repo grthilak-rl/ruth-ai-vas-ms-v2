@@ -13,7 +13,7 @@ Container Orchestrator Usage:
 - Docker: HEALTHCHECK → /health/ready
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 from fastapi import APIRouter, Query, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -31,10 +31,39 @@ class GPUDeviceHealth(BaseModel):
     device_id: int
     name: str
     total_memory_mb: float
-    used_memory_mb: float
+    used_memory_mb: float = Field(
+        description="Memory in use: the whole device (NVML) when memory_scope is 'device', "
+        "else what this runtime's models allocated"
+    )
     available_memory_mb: float
+    memory_scope: Literal["device", "allocated"] = "allocated"
+    allocated_memory_mb: Optional[float] = Field(
+        default=None, description="Memory this runtime's models allocated (torch)"
+    )
     utilization_percent: Optional[float] = None
     temperature_c: Optional[float] = None
+
+
+def _gpu_device_health(d: dict) -> GPUDeviceHealth:
+    """Device memory as nvidia-smi shows it when NVML can read it."""
+    device_used = d.get("device_used_memory_mb")
+    if device_used is not None:
+        used, scope = device_used, "device"
+        available = d["total_memory_mb"] - device_used
+    else:
+        used, scope = d["used_memory_mb"], "allocated"
+        available = d["available_memory_mb"]
+    return GPUDeviceHealth(
+        device_id=d["device_id"],
+        name=d["name"],
+        total_memory_mb=d["total_memory_mb"],
+        used_memory_mb=used,
+        available_memory_mb=available,
+        memory_scope=scope,
+        allocated_memory_mb=d["used_memory_mb"],
+        utilization_percent=d.get("utilization_percent"),
+        temperature_c=d.get("temperature_c"),
+    )
 
 
 class ModelHealth(BaseModel):
@@ -211,15 +240,7 @@ async def health_check(
             # GPU devices
             if gpu_stats["devices"]:
                 response.gpu_devices = [
-                    GPUDeviceHealth(
-                        device_id=d["device_id"],
-                        name=d["name"],
-                        total_memory_mb=d["total_memory_mb"],
-                        used_memory_mb=d["used_memory_mb"],
-                        available_memory_mb=d["available_memory_mb"],
-                        utilization_percent=d.get("utilization_percent"),
-                        temperature_c=d.get("temperature_c"),
-                    )
+                    _gpu_device_health(d)
                     for d in gpu_stats["devices"]
                 ]
 

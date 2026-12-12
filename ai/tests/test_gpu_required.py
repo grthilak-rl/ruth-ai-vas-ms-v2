@@ -250,3 +250,118 @@ class TestHealthGPU:
         body = client.get("/health").json()
         assert body["status"] == "healthy"
         assert body["gpu_expected"] is False
+
+
+# -----------------------------------------------------------------------------
+# Device memory from NVML (12 Dec: the store runtime reported only what its
+# models allocated, 1.6 GB, while nvidia-smi showed 4.0 GB in use)
+# -----------------------------------------------------------------------------
+
+
+def _fake_nvml(used_mb=4035.0, util=26, temp=72):
+    nvml = MagicMock()
+    nvml.nvmlDeviceGetMemoryInfo.return_value = SimpleNamespace(used=int(used_mb * 1024 * 1024))
+    nvml.nvmlDeviceGetUtilizationRates.return_value = SimpleNamespace(gpu=util)
+    nvml.nvmlDeviceGetTemperature.return_value = temp
+    return nvml
+
+
+def _fake_torch(allocated_mb=1617.0):
+    torch = MagicMock()
+    torch.cuda.memory_allocated.return_value = int(allocated_mb * 1024 * 1024)
+    return torch
+
+
+class TestDeviceMemory:
+    def _manager(self):
+        gm = gpu_manager_with_device(fallback_to_cpu=False)
+        gm._torch_available = True
+        return gm
+
+    def test_device_memory_from_nvml_allocation_math_unchanged(self):
+        gm = self._manager()
+        with patch.dict("sys.modules", {"pynvml": _fake_nvml(), "torch": _fake_torch()}):
+            gm.update_device_stats()
+        d = gm.get_device(0)
+        assert round(d.device_used_memory_mb) == 4035
+        assert round(d.used_memory_mb) == 1617
+        # Admission still works from what the models allocated.
+        assert round(d.free_memory_mb) == 24000 - 1617
+        assert d.utilization_percent == 26 and d.temperature_c == 72
+
+    def test_device_memory_uses_nvml_v2_like_nvidia_smi(self):
+        gm = self._manager()
+        nvml = _fake_nvml()
+        v1 = SimpleNamespace(used=int(4317 * 1024 * 1024))  # includes 460 MB driver-reserved
+        v2 = SimpleNamespace(used=int(3857 * 1024 * 1024))
+        nvml.nvmlDeviceGetMemoryInfo.side_effect = lambda h, version=None: v2 if version else v1
+        with patch.dict("sys.modules", {"pynvml": nvml, "torch": _fake_torch()}):
+            gm.update_device_stats()
+        assert round(gm.get_device(0).device_used_memory_mb) == 3857
+
+    def test_device_memory_falls_back_to_v1_without_v2(self):
+        gm = self._manager()
+        nvml = _fake_nvml()
+        v1 = SimpleNamespace(used=int(4317 * 1024 * 1024))
+
+        def mem(h, version=None):
+            if version is not None:
+                raise TypeError("unexpected keyword argument 'version'")
+            return v1
+
+        nvml.nvmlDeviceGetMemoryInfo.side_effect = mem
+        with patch.dict("sys.modules", {"pynvml": nvml, "torch": _fake_torch()}):
+            gm.update_device_stats()
+        assert round(gm.get_device(0).device_used_memory_mb) == 4317
+
+    def test_nvml_initialised_once_and_kept(self):
+        gm = self._manager()
+        nvml = _fake_nvml()
+        with patch.dict("sys.modules", {"pynvml": nvml, "torch": _fake_torch()}):
+            gm.update_device_stats()
+            gm.update_device_stats()
+        assert nvml.nvmlInit.call_count == 1
+        nvml.nvmlShutdown.assert_not_called()
+
+    def test_nvml_failure_leaves_no_stale_device_reading(self):
+        gm = self._manager()
+        nvml = _fake_nvml()
+        with patch.dict("sys.modules", {"pynvml": nvml, "torch": _fake_torch()}):
+            gm.update_device_stats()
+            nvml.nvmlDeviceGetMemoryInfo.side_effect = RuntimeError("Unknown Error")
+            gm.update_device_stats()
+        assert gm.get_device(0).device_used_memory_mb is None
+
+    def test_nvml_init_failure_is_retried_later(self):
+        gm = self._manager()
+        nvml = _fake_nvml()
+        nvml.nvmlInit.side_effect = [RuntimeError("Unknown Error"), None]
+        with patch.dict("sys.modules", {"pynvml": nvml, "torch": _fake_torch()}):
+            gm.update_device_stats()
+            assert gm.get_device(0).device_used_memory_mb is None
+            gm.update_device_stats()
+        assert round(gm.get_device(0).device_used_memory_mb) == 4035
+
+    def test_health_reports_device_memory_with_scope(self, make_client):
+        gm = self._manager()
+        with patch.dict("sys.modules", {"pynvml": _fake_nvml(), "torch": _fake_torch()}):
+            client = make_client(
+                [_version("a", LoadState.READY, HealthStatus.HEALTHY)], gm, {"a": "cuda:0"}
+            )
+            dev = client.get("/health", params={"verbose": "true"}).json()["gpu_devices"][0]
+        assert dev["memory_scope"] == "device"
+        assert round(dev["used_memory_mb"]) == 4035
+        assert round(dev["allocated_memory_mb"]) == 1617
+        assert round(dev["available_memory_mb"]) == 24000 - 4035
+
+    def test_health_falls_back_to_allocated_without_nvml(self, make_client):
+        gm = self._manager()
+        nvml = _fake_nvml()
+        nvml.nvmlInit.side_effect = RuntimeError("Failed to initialize NVML: Unknown Error")
+        with patch.dict("sys.modules", {"pynvml": nvml, "torch": _fake_torch()}):
+            client = make_client(
+                [_version("a", LoadState.READY, HealthStatus.HEALTHY)], gm, {"a": "cuda:0"}
+            )
+            dev = client.get("/health", params={"verbose": "true"}).json()["gpu_devices"][0]
+        assert dev["memory_scope"] == "allocated"
+        assert round(dev["used_memory_mb"]) == 1617

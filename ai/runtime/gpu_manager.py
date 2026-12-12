@@ -58,8 +58,13 @@ class GPUDevice:
     device_id: int
     name: str
     total_memory_mb: float
-    used_memory_mb: float = 0.0
+    used_memory_mb: float = 0.0  # torch-allocated by this process (allocation math)
     reserved_memory_mb: float = 0.0  # Memory allocated to models
+    # Whole-device memory in use (NVML): this process's CUDA context and
+    # allocator cache, plus every other process on the GPU. What nvidia-smi
+    # shows. Reporting only; allocation decisions keep using used_memory_mb
+    # so model admission is unchanged. None when NVML is unavailable.
+    device_used_memory_mb: Optional[float] = None
     utilization_percent: float = 0.0
     temperature_c: Optional[float] = None
 
@@ -130,6 +135,10 @@ class GPUManager:
         # Surfaced by /health so a missing GPU is never silent (24 Aug outage).
         self._unavailable_reason: Optional[str] = None
         self._last_liveness_check: float = 0.0
+        # NVML initialised once for device stats and left up for the process
+        # lifetime (nvmlInit is reference counted, so check_liveness's own
+        # init/shutdown pair stays balanced on top of it).
+        self._nvml_ready = False
 
         # Initialize GPU detection
         self._detect_gpus()
@@ -281,6 +290,35 @@ class GPUManager:
         with self._lock:
             return self._devices.get(device_id)
 
+    def _ensure_nvml(self):
+        """pynvml, initialised; None if unavailable. Retried on each call until it works."""
+        try:
+            import pynvml
+        except ImportError:
+            return None
+        if not self._nvml_ready:
+            try:
+                pynvml.nvmlInit()
+                self._nvml_ready = True
+            except Exception as e:  # noqa: BLE001 - stats are best effort
+                logger.debug(f"NVML unavailable for device stats: {e}")
+                return None
+        return pynvml
+
+    @staticmethod
+    def _device_used_mb(nvml, handle) -> float:
+        """Memory in use as nvidia-smi reports it.
+
+        NVML's v1 memory info counts driver-reserved memory (~460 MB on a
+        3090 with driver 580) as used; v2 reports it separately, and its
+        ``used`` is what nvidia-smi shows. Older NVML: v1.
+        """
+        try:
+            mem = nvml.nvmlDeviceGetMemoryInfo(handle, version=nvml.nvmlMemory_v2)
+        except Exception:  # noqa: BLE001 - no v2 in this NVML / pynvml
+            mem = nvml.nvmlDeviceGetMemoryInfo(handle)
+        return mem.used / (1024 * 1024)
+
     def update_device_stats(self) -> None:
         """Update GPU device statistics (memory usage, utilization)."""
         if not self.is_available or not self._torch_available:
@@ -290,25 +328,29 @@ class GPUManager:
             import torch
 
             with self._lock:
+                nvml = self._ensure_nvml()
                 for device_id, device in self._devices.items():
-                    # Get current memory stats
-                    used_memory = torch.cuda.memory_allocated(device_id) / (1024 * 1024)
-                    device.used_memory_mb = used_memory
+                    # This process's allocations: what admission works from.
+                    device.used_memory_mb = torch.cuda.memory_allocated(device_id) / (1024 * 1024)
 
-                    # Get utilization if pynvml available
+                    if nvml is None:
+                        device.device_used_memory_mb = None
+                        continue
                     try:
-                        import pynvml
-                        handle = pynvml.nvmlDeviceGetHandleByIndex(device_id)
-                        util = pynvml.nvmlDeviceGetUtilizationRates(handle)
+                        handle = nvml.nvmlDeviceGetHandleByIndex(device_id)
+                        device.device_used_memory_mb = self._device_used_mb(nvml, handle)
+                        util = nvml.nvmlDeviceGetUtilizationRates(handle)
                         device.utilization_percent = util.gpu
-
-                        temp = pynvml.nvmlDeviceGetTemperature(
-                            handle, pynvml.NVML_TEMPERATURE_GPU
-                        )
-                        device.temperature_c = temp
-                    except (ImportError, Exception):
-                        # pynvml not available or failed, skip
-                        pass
+                        try:
+                            device.temperature_c = nvml.nvmlDeviceGetTemperature(
+                                handle, nvml.NVML_TEMPERATURE_GPU
+                            )
+                        except Exception:
+                            pass
+                    except Exception as e:  # noqa: BLE001
+                        # A stale reading must not pass for a live one.
+                        device.device_used_memory_mb = None
+                        logger.debug(f"NVML device stats failed for GPU {device_id}: {e}")
 
         except Exception as e:
             logger.error(f"Error updating GPU stats: {e}")
@@ -538,6 +580,7 @@ class GPUManager:
                         "name": d.name,
                         "total_memory_mb": d.total_memory_mb,
                         "used_memory_mb": d.used_memory_mb,
+                        "device_used_memory_mb": d.device_used_memory_mb,
                         "reserved_memory_mb": d.reserved_memory_mb,
                         "available_memory_mb": d.available_memory_mb,
                         "utilization_percent": d.utilization_percent,

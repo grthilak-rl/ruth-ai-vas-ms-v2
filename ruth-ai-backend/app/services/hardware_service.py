@@ -126,8 +126,9 @@ class HardwareService:
         """Fetch GPU metrics from a runtime's /health?verbose=true.
 
         Utilisation and temperature are NVML readings in the runtime. Memory
-        is what the runtime's models have allocated (torch), not the whole
-        device: ``vram_scope`` says so, and the UI labels it.
+        is the whole device when the runtime reports ``memory_scope:
+        "device"`` (NVML), else what its models allocated (torch);
+        ``vram_scope`` passes that on and the UI labels it.
         """
         try:
             async with asyncio.timeout(self._settings.hardware_model_service_timeout):
@@ -168,7 +169,9 @@ class HardwareService:
                 utilization_percent=int(round(util)) if util is not None else None,
                 temperature_c=int(round(temp)) if temp is not None else None,
                 source=source,
-                vram_scope="runtime_allocated",
+                # Runtimes that read NVML say so; older ones report only
+                # what their models allocated.
+                vram_scope="device" if device.get("memory_scope") == "device" else "runtime_allocated",
             )
 
         except asyncio.TimeoutError:
