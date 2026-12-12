@@ -256,6 +256,19 @@
   color: #999;
 }
 
+/* What the capacity figure was worked out from, on its own line. */
+.hardware-capacity-card__summary-item:has(.hardware-capacity-card__summary-basis) {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.hardware-capacity-card__summary-basis {
+  flex-basis: 100%;
+  text-align: right;
+  font-size: 0.625rem;
+  color: #999;
+}
+
 /* Animations */
 @keyframes pulse {
   0%, 100% {

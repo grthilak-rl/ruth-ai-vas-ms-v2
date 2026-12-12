@@ -1,7 +1,6 @@
 import { useMemo, useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  useViolationsQuery,
   useDevicesQuery,
   useModelsStatusQuery,
   getCameraStatus,
@@ -11,6 +10,7 @@ import {
 } from '../../state';
 import { getGridLayout } from '../../utils/cameraGridPreferences';
 import { type PaneLayout, layoutsEqual } from '../../utils/viewingPaneLayout';
+import { useOpenViolations } from './useOpenViolations';
 import './TopStatusBar.css';
 
 /**
@@ -21,12 +21,8 @@ import './TopStatusBar.css';
  * Camera grid shows status tiles for quick camera overview.
  */
 export function TopStatusBar() {
-  // Fetch violations for open count (summary card)
-  const {
-    data: violationsData,
-    isLoading: isViolationsLoading,
-    isError: isViolationsError,
-  } = useViolationsQuery({ status: 'open' });
+  // Open violations (grouped) + their detections, as on the Violations page
+  const openViolations = useOpenViolations();
 
   // Fetch devices for camera count and grid
   const {
@@ -42,12 +38,6 @@ export function TopStatusBar() {
     isLoading: isModelsLoading,
     isError: isModelsError,
   } = useModelsStatusQuery();
-
-  // Derive open violations count
-  const openViolationsCount = useMemo(() => {
-    if (!violationsData?.items) return null;
-    return violationsData.total;
-  }, [violationsData]);
 
   // Derive camera counts
   const cameraCounts = useMemo(() => {
@@ -80,10 +70,16 @@ export function TopStatusBar() {
       {/* Summary Metric Cards */}
       <div className="top-status-bar__cards">
         <MetricCard
-          label="Open Alerts"
-          value={openViolationsCount}
-          isLoading={isViolationsLoading}
-          isError={isViolationsError}
+          label="Open Violations"
+          value={openViolations.violations}
+          subtext={
+            openViolations.detections !== null
+              ? `${openViolations.detections.toLocaleString('en-US')} detection${openViolations.detections === 1 ? '' : 's'} · ${openViolations.rangeLabel.toLowerCase()}`
+              : undefined
+          }
+          title="Detections within the grouping window on the same camera form one violation, as on the Violations page"
+          isLoading={openViolations.isLoading}
+          isError={openViolations.isError}
           linkTo="/alerts"
           linkLabel="View All"
           variant="alert"
@@ -125,6 +121,10 @@ interface MetricCardProps {
   label: string;
   value: number | null;
   secondaryValue?: number | null;
+  /** Small line under the label (e.g. the detections behind the violations) */
+  subtext?: string;
+  /** Tooltip for the card */
+  title?: string;
   isLoading: boolean;
   isError: boolean;
   linkTo?: string;
@@ -140,6 +140,8 @@ function MetricCard({
   label,
   value,
   secondaryValue,
+  subtext,
+  title,
   isLoading,
   isError,
   linkTo,
@@ -153,13 +155,14 @@ function MetricCard({
     if (secondaryValue !== undefined && secondaryValue !== null) {
       return `${value} / ${secondaryValue}`;
     }
-    return String(value);
+    return value.toLocaleString('en-US');
   }, [value, secondaryValue, isLoading, isError]);
 
   const hasAlert = variant === 'alert' && value !== null && value > 0;
 
   return (
     <div
+      title={title}
       className={`top-status-bar__card ${
         hasAlert ? 'top-status-bar__card--alert' : ''
       } ${isLoading ? 'top-status-bar__card--loading' : ''} ${
@@ -175,6 +178,9 @@ function MetricCard({
         {displayValue}
       </span>
       <span className="top-status-bar__card-label">{label}</span>
+      {subtext && !isLoading && !isError && (
+        <span className="top-status-bar__card-subtext">{subtext}</span>
+      )}
       {linkTo && linkLabel && (
         <Link to={linkTo} className="top-status-bar__card-link">
           {linkLabel} &rarr;

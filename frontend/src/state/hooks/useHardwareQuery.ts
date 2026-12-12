@@ -45,6 +45,8 @@ export function deriveCapacityStatus(
   }
 
   const headroom = data.capacity.headroom_percent;
+  // No estimate (no live cameras or no reading) is not "at capacity".
+  if (headroom == null) return 'healthy';
   if (headroom >= 50) return 'healthy';
   if (headroom >= 20) return 'warning';
   return 'critical';

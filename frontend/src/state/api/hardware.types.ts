@@ -34,6 +34,16 @@ export interface GPUMetrics {
 
   /** GPU temperature in Celsius - null if unavailable */
   temperature_c: number | null;
+
+  /** Where the figures came from (absent from older backends) */
+  source?: 'model_store_runtime' | 'unified_runtime' | 'local_nvml' | null;
+
+  /**
+   * 'device': whole-GPU memory in use. 'runtime_allocated': memory the
+   * runtime's models allocated, which leaves out the CUDA context, the
+   * allocator cache and other processes, so it reads lower than nvidia-smi.
+   */
+  vram_scope?: 'device' | 'runtime_allocated' | null;
 }
 
 /**
@@ -87,20 +97,41 @@ export interface ModelsMetrics {
 
   /** Individual service statuses */
   services: ModelServiceStatus[];
+
+  /** Models installed in the model store; null/absent when the store is not configured */
+  installed_count?: number | null;
 }
 
 /**
- * System capacity estimates
+ * Camera capacity, estimated from the measured load of the live cameras
  */
 export interface CapacityMetrics {
-  /** Number of cameras currently active */
+  /** Cameras with models running now */
   current_cameras: number;
 
-  /** Estimated maximum cameras based on available resources */
-  estimated_max_cameras: number;
+  /** Cameras the limiting resource could carry at the target utilisation; null when there is no load to measure */
+  estimated_max_cameras: number | null;
 
-  /** Available capacity headroom percentage (0-100) */
-  headroom_percent: number;
+  /** Spare capacity, percent of estimated_max_cameras; null with no estimate */
+  headroom_percent: number | null;
+
+  /** Model sessions running across the live cameras */
+  running_models?: number | null;
+
+  /** Average models per live camera */
+  models_per_camera?: number | null;
+
+  /** The resource that runs out first */
+  limited_by?: 'gpu' | 'cpu' | null;
+
+  /** Utilisation of the limiting resource per live camera */
+  load_per_camera_percent?: number | null;
+
+  /** Utilisation the estimate stops at */
+  target_percent?: number | null;
+
+  /** Why there is no estimate, if there is none */
+  note?: string | null;
 }
 
 /**

@@ -124,3 +124,9 @@
     justify-content: center;
   }
 }
+
+/* Health check older than two polls, or the latest one failed. */
+.system-health-card__meta--stale,
+.system-health-card__meta--stale strong {
+  color: #b06000;
+}

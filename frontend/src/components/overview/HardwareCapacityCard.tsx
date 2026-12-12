@@ -12,6 +12,7 @@ import {
   type ModelsMetrics,
   type CapacityMetrics,
 } from '../../state';
+import { capacityBasis, formatModelsLoaded } from './hardwareCapacityFormat';
 import './HardwareCapacityCard.css';
 
 /** Data older than this shows the card as stale. */
@@ -135,17 +136,27 @@ function GPUSection({ gpu, isLoading }: GPUSectionProps) {
     );
   }
 
+  // The store runtime reports what its models allocated, not the whole
+  // device (CUDA context and allocator cache come on top): say so.
+  const modelsOnly = gpu.vram_scope === 'runtime_allocated';
+  const vramTitle = modelsOnly
+    ? 'GPU memory allocated by the loaded models (model store runtime). nvidia-smi reads higher: it also counts the CUDA context and allocator cache.'
+    : 'GPU memory in use on the device';
+
   return (
     <div className="hardware-capacity-card__section">
       <div className="hardware-capacity-card__section-header">
         <span className="hardware-capacity-card__section-label">GPU: {gpu.name ?? 'Unknown'}</span>
-        <span className={`hardware-capacity-card__section-value hardware-capacity-card__section-value--${usageLevel}`}>
-          {formatPercent(gpu.vram_percent)} VRAM
+        <span
+          className={`hardware-capacity-card__section-value hardware-capacity-card__section-value--${usageLevel}`}
+          title={vramTitle}
+        >
+          {formatPercent(gpu.vram_percent)} {modelsOnly ? 'VRAM (models)' : 'VRAM'}
         </span>
       </div>
       <UsageBar percent={gpu.vram_percent ?? 0} level={usageLevel} />
       <div className="hardware-capacity-card__section-details">
-        <span>{formatGB(gpu.vram_used_gb)} / {formatGB(gpu.vram_total_gb)}</span>
+        <span title={vramTitle}>{formatGB(gpu.vram_used_gb)} / {formatGB(gpu.vram_total_gb)}</span>
         {gpu.utilization_percent != null && (
           <span className="hardware-capacity-card__gpu-util">
             {formatPercent(gpu.utilization_percent)} compute
@@ -260,36 +271,48 @@ function CapacitySummary({ models, capacity, isLoading }: CapacitySummaryProps) 
     );
   }
 
-  // Determine headroom status
+  const headroom = capacity?.headroom_percent ?? null;
   const headroomLevel: UsageLevel =
-    (capacity?.headroom_percent ?? 0) >= 50 ? 'healthy' :
-    (capacity?.headroom_percent ?? 0) >= 20 ? 'warning' : 'critical';
-
-  // Count healthy services
-  const healthyServices = models?.services.filter(s => s.status === 'healthy').length ?? 0;
-  const totalServices = models?.services.length ?? 0;
+    headroom == null ? 'healthy' : headroom >= 50 ? 'healthy' : headroom >= 20 ? 'warning' : 'critical';
 
   return (
     <div className="hardware-capacity-card__summary">
-      <div className="hardware-capacity-card__summary-item">
+      <div
+        className="hardware-capacity-card__summary-item"
+        title="Model store models ready in the runtime, out of those installed"
+      >
         <span className="hardware-capacity-card__summary-label">Models Loaded</span>
         <span className="hardware-capacity-card__summary-value">
-          {models?.loaded_count ?? 0}
+          {formatModelsLoaded(models)}
           <span className="hardware-capacity-card__summary-detail">
-            ({healthyServices}/{totalServices} services)
+            {models?.installed_count != null ? 'ready / installed' : '(no model store)'}
           </span>
         </span>
       </div>
-      <div className="hardware-capacity-card__summary-item">
+      <div className="hardware-capacity-card__summary-item" title={capacityTitle(capacity)}>
         <span className="hardware-capacity-card__summary-label">Camera Capacity</span>
         <span className={`hardware-capacity-card__summary-value hardware-capacity-card__summary-value--${headroomLevel}`}>
-          {capacity?.current_cameras ?? 0} / {capacity?.estimated_max_cameras ?? 0}
+          {capacity?.current_cameras ?? 0} / {capacity?.estimated_max_cameras ?? '—'}
           <span className="hardware-capacity-card__summary-detail">
-            ({capacity?.headroom_percent ?? 0}% headroom)
+            {headroom != null ? `(${headroom}% headroom)` : ''}
           </span>
         </span>
+        <span className="hardware-capacity-card__summary-basis">{capacityBasis(capacity)}</span>
       </div>
     </div>
+  );
+}
+
+function capacityTitle(capacity?: CapacityMetrics): string {
+  if (!capacity || capacity.estimated_max_cameras == null || !capacity.limited_by) {
+    return 'Estimated from the measured load of the live cameras';
+  }
+  const resource = capacity.limited_by === 'gpu' ? 'GPU compute' : 'host CPU';
+  return (
+    `Live cameras: ${capacity.current_cameras}, running ${capacity.running_models ?? '?'} models ` +
+    `(${capacity.models_per_camera ?? '?'} per camera). Each uses about ${capacity.load_per_camera_percent ?? '?'}% ` +
+    `${resource} (2-minute average), so about ${capacity.estimated_max_cameras} cameras fit under ` +
+    `${capacity.target_percent ?? 80}%, at the same models per camera.`
   );
 }
 
