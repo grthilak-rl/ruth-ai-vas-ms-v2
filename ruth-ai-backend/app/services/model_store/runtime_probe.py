@@ -69,6 +69,10 @@ class StoreRuntimeProbe:
     last_success_at: Optional[datetime] = None
     #: Raw /capabilities entries, as reported. Empty when unreachable.
     models: Tuple[Dict[str, Any], ...] = field(default_factory=tuple)
+    #: Round trip of the /capabilities call that produced this probe. A
+    #: cached probe keeps it, so health reports the store's real latency
+    #: instead of the ~0 ms of a cache hit.
+    latency_ms: Optional[int] = None
 
     @property
     def total(self) -> int:
@@ -204,6 +208,7 @@ async def _run_probe() -> StoreRuntimeProbe:
             runtime_id=config.model_store_runtime_id,
         )
 
+    started = time.perf_counter()
     try:
         async with UnifiedRuntimeClient(
             runtime_url=url, timeout=PROBE_TIMEOUT_SECONDS
@@ -211,6 +216,7 @@ async def _run_probe() -> StoreRuntimeProbe:
             capabilities = await client.get_capabilities()
     except Exception as exc:  # noqa: BLE001 - every failure is a probe field
         probe = StoreRuntimeProbe(
+            latency_ms=int((time.perf_counter() - started) * 1000),
             configured=True,
             reachable=False,
             checked_at=now,
@@ -227,6 +233,7 @@ async def _run_probe() -> StoreRuntimeProbe:
     previous_success_at = _last_success_at
     _last_success_at = now
     probe = StoreRuntimeProbe(
+        latency_ms=int((time.perf_counter() - started) * 1000),
         configured=True,
         reachable=True,
         checked_at=now,

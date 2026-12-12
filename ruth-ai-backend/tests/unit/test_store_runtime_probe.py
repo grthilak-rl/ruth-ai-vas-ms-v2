@@ -299,3 +299,12 @@ async def test_downtime_duration_is_reported_on_recovery(store, monkeypatch):
 
     recovery = _probe_logs(entries, "info")[0]
     assert recovery["unreachable_for_seconds"] >= 300
+
+
+async def test_probe_keeps_its_round_trip_so_cache_hits_report_real_latency(store):
+    first = await probe_store_runtime()
+    cached = await probe_store_runtime()
+
+    assert first.latency_ms is not None and first.latency_ms >= 0
+    assert cached is first and cached.latency_ms == first.latency_ms
+    assert store["calls"] == 1

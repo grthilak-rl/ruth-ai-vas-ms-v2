@@ -493,7 +493,13 @@ class HealthService:
 
         start_time = time.perf_counter()
         probe = await probe_store_runtime()
-        latency_ms = int((time.perf_counter() - start_time) * 1000)
+        # The probe is cached (PROBE_TTL_SECONDS): timing this call would
+        # report ~0 ms on a cache hit. Report the store's own round trip.
+        latency_ms = (
+            probe.latency_ms
+            if probe.latency_ms is not None
+            else int((time.perf_counter() - start_time) * 1000)
+        )
 
         if not probe.configured:
             # Feature off in this deployment. Not a fault, and excluded from

@@ -24,6 +24,17 @@ class GPUMetrics(BaseModel):
     vram_percent: int | None = Field(None, description="VRAM usage percentage")
     utilization_percent: int | None = Field(None, description="GPU compute utilization percentage")
     temperature_c: int | None = Field(None, description="GPU temperature in Celsius")
+    source: Literal["model_store_runtime", "unified_runtime", "local_nvml"] | None = Field(
+        None, description="Where these figures came from"
+    )
+    vram_scope: Literal["device", "runtime_allocated"] | None = Field(
+        None,
+        description=(
+            "'device': whole-GPU memory in use (NVML). 'runtime_allocated': memory the "
+            "runtime's models have allocated (torch), which leaves out the CUDA context, "
+            "the allocator cache and other processes"
+        ),
+    )
 
 
 class CPUMetrics(BaseModel):
@@ -59,18 +70,39 @@ class ModelsMetrics(BaseModel):
     services: list[ModelServiceStatus] = Field(
         default_factory=list, description="Individual service statuses"
     )
+    installed_count: int | None = Field(
+        None, description="Models installed in the model store (None: store not configured)"
+    )
 
 
 class CapacityMetrics(BaseModel):
-    """System capacity estimates."""
+    """Camera capacity, estimated from the measured load of the live cameras."""
 
-    current_cameras: int = Field(..., description="Number of cameras currently active")
-    estimated_max_cameras: int = Field(
-        ..., description="Estimated maximum cameras based on resources"
+    current_cameras: int = Field(..., description="Cameras with models running now")
+    estimated_max_cameras: int | None = Field(
+        None,
+        description=(
+            "Cameras the limiting resource could carry at the target utilisation, at the "
+            "current models per camera. None when there is no load to measure from"
+        ),
     )
-    headroom_percent: int = Field(
-        ..., description="Available capacity headroom percentage"
+    headroom_percent: int | None = Field(
+        None, description="Spare capacity, percent of estimated_max_cameras"
     )
+    running_models: int | None = Field(
+        None, description="Model sessions running across the live cameras"
+    )
+    models_per_camera: float | None = Field(None, description="Average models per live camera")
+    limited_by: Literal["gpu", "cpu"] | None = Field(
+        None, description="The resource that runs out first"
+    )
+    load_per_camera_percent: float | None = Field(
+        None, description="Utilisation of the limiting resource per live camera"
+    )
+    target_percent: int | None = Field(
+        None, description="Utilisation the estimate stops at (safety factor)"
+    )
+    note: str | None = Field(None, description="Why no estimate could be made, if none")
 
 
 class HardwareResponse(BaseModel):

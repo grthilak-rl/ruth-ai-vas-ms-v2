@@ -12,6 +12,8 @@ All operations are async with proper error handling.
 
 import asyncio
 import platform
+import time
+from collections import deque
 from datetime import datetime, timezone
 from typing import Any
 
@@ -95,60 +97,67 @@ class HardwareService:
                 pass
 
     async def get_gpu_metrics(self) -> GPUMetrics:
-        """Get GPU metrics from the AI Runtime service.
+        """GPU metrics, from the runtime that is actually doing the work.
 
-        The AI Runtime container has GPU access and reports GPU status
-        via its /health?verbose=true endpoint. This avoids the need for
-        the backend container to have GPU access.
-
-        Returns:
-            GPUMetrics with GPU information, or available=False if no GPU
+        Order: the model store runtime (all inference since the built-ins
+        were retired), then the unified runtime only while
+        ``UNIFIED_RUNTIME_IN_USE``, then local NVML. The backend container
+        has no GPU of its own, and must not need one: a container with a GPU
+        reservation does not start when the driver is gone, which would take
+        the UI down in exactly the outage it has to show.
         """
-        # First try to get GPU info from unified AI runtime (preferred)
-        gpu_metrics = await self._get_gpu_from_runtime()
-        if gpu_metrics.available:
-            return gpu_metrics
+        from app.integrations.unified_runtime.config import get_unified_runtime_config
 
-        # Fallback to local pynvml if runtime is unavailable
+        config = get_unified_runtime_config()
+        sources: list[tuple[str, str]] = []
+        if config.model_store_runtime_url:
+            sources.append(("model_store_runtime", config.model_store_runtime_url))
+        if config.unified_runtime_in_use:
+            sources.append(("unified_runtime", self._settings.unified_runtime_url))
+
+        for source, url in sources:
+            gpu_metrics = await self._get_gpu_from_runtime(url, source)
+            if gpu_metrics.available:
+                return gpu_metrics
+
         return await self._get_gpu_local()
 
-    async def _get_gpu_from_runtime(self) -> GPUMetrics:
-        """Fetch GPU metrics from AI Runtime /health?verbose=true endpoint."""
+    async def _get_gpu_from_runtime(self, runtime_url: str, source: str) -> GPUMetrics:
+        """Fetch GPU metrics from a runtime's /health?verbose=true.
+
+        Utilisation and temperature are NVML readings in the runtime. Memory
+        is what the runtime's models have allocated (torch), not the whole
+        device: ``vram_scope`` says so, and the UI labels it.
+        """
         try:
             async with asyncio.timeout(self._settings.hardware_model_service_timeout):
                 async with httpx.AsyncClient() as client:
                     response = await client.get(
-                        f"{self._settings.unified_runtime_url}/health",
+                        f"{runtime_url.rstrip('/')}/health",
                         params={"verbose": "true"},
                     )
                     response.raise_for_status()
                     data = response.json()
 
-            # Check if GPU is available in the response
             if not data.get("gpu_available"):
-                logger.debug("AI Runtime reports no GPU available")
+                logger.debug("Runtime reports no GPU available", source=source)
                 return GPUMetrics(available=False)
 
-            # Extract GPU device info (use first device)
-            gpu_devices = data.get("gpu_devices", [])
+            gpu_devices = data.get("gpu_devices") or []
             if not gpu_devices:
-                logger.debug("AI Runtime has GPU but no device details")
-                return GPUMetrics(
-                    available=True,
-                    name=None,
-                    vram_total_gb=None,
-                    vram_used_gb=None,
-                    vram_percent=None,
-                    utilization_percent=None,
-                    temperature_c=None,
-                )
+                return GPUMetrics(available=True, source=source)
 
             device = gpu_devices[0]
-            total_mb = device.get("total_memory_mb", 0)
-            used_mb = device.get("used_memory_mb", 0)
+            total_mb = device.get("total_memory_mb")
+            used_mb = device.get("used_memory_mb")
+            # 0 MB used is a real reading, not a missing one.
             vram_total_gb = round(total_mb / 1024, 1) if total_mb else None
-            vram_used_gb = round(used_mb / 1024, 1) if used_mb else None
-            vram_percent = int((used_mb / total_mb) * 100) if total_mb else None
+            vram_used_gb = round(used_mb / 1024, 1) if used_mb is not None else None
+            vram_percent = (
+                int(round(used_mb / total_mb * 100)) if total_mb and used_mb is not None else None
+            )
+            util = device.get("utilization_percent")
+            temp = device.get("temperature_c")
 
             return GPUMetrics(
                 available=True,
@@ -156,31 +165,32 @@ class HardwareService:
                 vram_total_gb=vram_total_gb,
                 vram_used_gb=vram_used_gb,
                 vram_percent=vram_percent,
-                utilization_percent=device.get("utilization_percent"),
-                temperature_c=device.get("temperature_c"),
+                utilization_percent=int(round(util)) if util is not None else None,
+                temperature_c=int(round(temp)) if temp is not None else None,
+                source=source,
+                vram_scope="runtime_allocated",
             )
 
         except asyncio.TimeoutError:
-            logger.warning("AI Runtime GPU query timed out")
+            logger.warning("Runtime GPU query timed out", source=source)
             return GPUMetrics(available=False)
 
         except httpx.HTTPStatusError as e:
             logger.warning(
-                "AI Runtime GPU query failed",
+                "Runtime GPU query failed",
+                source=source,
                 status_code=e.response.status_code,
             )
             return GPUMetrics(available=False)
 
         except httpx.RequestError as e:
-            logger.debug(
-                "AI Runtime unreachable for GPU query",
-                error=str(e),
-            )
+            logger.debug("Runtime unreachable for GPU query", source=source, error=str(e))
             return GPUMetrics(available=False)
 
         except Exception as e:
             logger.warning(
-                "Unexpected error fetching GPU metrics from AI Runtime",
+                "Unexpected error fetching GPU metrics from runtime",
+                source=source,
                 error=str(e),
             )
             return GPUMetrics(available=False)
@@ -232,6 +242,8 @@ class HardwareService:
                 vram_percent=vram_percent,
                 utilization_percent=utilization_percent,
                 temperature_c=temperature,
+                source="local_nvml",
+                vram_scope="device",
             )
 
         except Exception as e:
@@ -387,68 +399,83 @@ class HardwareService:
             return ModelServiceStatus(name=name, models=0, status="unknown")
 
     async def get_models_metrics(self) -> ModelsMetrics:
-        """Get AI model service metrics.
+        """Store models ready in the runtime, out of those installed.
 
-        Returns:
-            ModelsMetrics with loaded model counts and service statuses.
-            Model status is managed by the unified AI runtime.
+        Reads the shared store runtime probe (cached, also behind System
+        Health), so this costs no extra call to the runtime.
         """
+        from app.services.model_store.enabled import enabled_store_models
+        from app.services.model_store.runtime_probe import probe_store_runtime
+
+        probe = await probe_store_runtime()
+        if not probe.configured:
+            return ModelsMetrics(loaded_count=0, services=[], installed_count=None)
+
+        try:
+            installed = len(enabled_store_models())
+        except Exception:  # noqa: BLE001 - an unreadable store installs nothing
+            installed = 0
+
+        if not probe.reachable:
+            status = "unknown"
+        elif probe.partially_ready:
+            status = "unhealthy"
+        else:
+            status = "healthy"
         return ModelsMetrics(
-            loaded_count=0,
-            services=[],
+            loaded_count=probe.ready if probe.reachable else 0,
+            installed_count=installed,
+            services=[
+                ModelServiceStatus(
+                    name="Model store runtime",
+                    models=probe.ready if probe.reachable else 0,
+                    status=status,
+                )
+            ],
         )
+
+    async def get_live_load(self) -> tuple[int, int] | None:
+        """(live cameras, running model sessions), or None if unknown.
+
+        Same source as the "camera_models" health check: every model in a
+        live session. Unavailable (not installed) models run nothing and are
+        left out; failing ones still run inference on every frame and count.
+        """
+        from app.core.database import get_session_factory
+        from app.services.camera_model_status import STATUS_UNAVAILABLE, camera_model_statuses
+
+        factory = get_session_factory()
+        if factory is None:
+            return None
+        try:
+            async with factory() as db:
+                statuses = await asyncio.wait_for(camera_model_statuses(db), timeout=5.0)
+        except Exception as e:  # noqa: BLE001 - capacity is best effort
+            logger.warning("Could not read camera load for capacity", error=str(e))
+            return None
+        running = [s for s in statuses if s.in_session and s.status != STATUS_UNAVAILABLE]
+        return len({s.device_id for s in running}), len(running)
 
     async def get_capacity_metrics(
         self,
         gpu_metrics: GPUMetrics,
-        ram_metrics: RAMMetrics,
+        cpu_metrics: CPUMetrics,
     ) -> CapacityMetrics:
-        """Calculate system capacity estimates.
-
-        Uses GPU VRAM (if available) or RAM to estimate maximum camera capacity.
-        Formula: max_cameras = (available_vram / avg_vram_per_camera) * 0.8
-
-        Args:
-            gpu_metrics: GPU metrics for VRAM-based calculation
-            ram_metrics: RAM metrics for fallback calculation
-
-        Returns:
-            CapacityMetrics with capacity estimates
-        """
-        # Use configuration values for capacity estimation
-        avg_vram_per_camera_gb = self._settings.hardware_avg_vram_per_camera_gb
-        avg_ram_per_camera_gb = self._settings.hardware_avg_ram_per_camera_gb
-        safety_factor = self._settings.hardware_capacity_safety_factor
-
-        current_cameras = 2  # Default, should ideally come from device service
-
-        if gpu_metrics.available and gpu_metrics.vram_total_gb:
-            # GPU-based calculation
-            available_vram = gpu_metrics.vram_total_gb - (gpu_metrics.vram_used_gb or 0)
-            max_cameras = int((available_vram / avg_vram_per_camera_gb) * safety_factor)
-            # Add back current cameras since they're already using resources
-            max_cameras = max(max_cameras + current_cameras, current_cameras)
-        else:
-            # RAM-based calculation for CPU-only mode
-            available_ram = ram_metrics.total_gb - ram_metrics.used_gb
-            max_cameras = int((available_ram / avg_ram_per_camera_gb) * safety_factor)
-            max_cameras = max(max_cameras + current_cameras, current_cameras)
-
-        # Ensure max is at least current
-        max_cameras = max(max_cameras, current_cameras)
-
-        # Calculate headroom
-        if max_cameras > 0:
-            headroom_percent = int(
-                ((max_cameras - current_cameras) / max_cameras) * 100
-            )
-        else:
-            headroom_percent = 0
-
-        return CapacityMetrics(
-            current_cameras=current_cameras,
-            estimated_max_cameras=max_cameras,
-            headroom_percent=max(0, headroom_percent),
+        """Camera capacity from the measured load (see ``estimate_capacity``)."""
+        load = await self.get_live_load()
+        if load is None:
+            return CapacityMetrics(current_cameras=0, note="Camera load unavailable")
+        cameras, running = load
+        gpu_avg, cpu_avg = record_load_sample(
+            gpu_metrics.utilization_percent if gpu_metrics.available else None,
+            cpu_metrics.usage_percent,
+        )
+        return estimate_capacity(
+            live_cameras=cameras,
+            running_models=running,
+            gpu_util_percent=gpu_avg,
+            cpu_util_percent=cpu_avg,
+            target_percent=int(round(self._settings.hardware_capacity_safety_factor * 100)),
         )
 
     async def get_hardware_status(self) -> HardwareResponse:
@@ -460,18 +487,13 @@ class HardwareService:
             HardwareResponse with all hardware metrics
         """
         try:
-            # Collect GPU, CPU, RAM, and models metrics concurrently
-            gpu_task = self.get_gpu_metrics()
-            cpu_task = self.get_cpu_metrics()
-            ram_task = self.get_ram_metrics()
-            models_task = self.get_models_metrics()
-
             gpu, cpu, ram, models = await asyncio.gather(
-                gpu_task, cpu_task, ram_task, models_task
+                self.get_gpu_metrics(),
+                self.get_cpu_metrics(),
+                self.get_ram_metrics(),
+                self.get_models_metrics(),
             )
-
-            # Calculate capacity based on collected metrics
-            capacity = await self.get_capacity_metrics(gpu, ram)
+            capacity = await self.get_capacity_metrics(gpu, cpu)
 
             return HardwareResponse(
                 timestamp=datetime.now(timezone.utc),
@@ -491,9 +513,92 @@ class HardwareService:
                 cpu=CPUMetrics(model=None, cores=None, usage_percent=0.0),
                 ram=RAMMetrics(total_gb=0.0, used_gb=0.0, percent=0.0),
                 models=ModelsMetrics(loaded_count=0, services=[]),
-                capacity=CapacityMetrics(
-                    current_cameras=0,
-                    estimated_max_cameras=0,
-                    headroom_percent=0,
-                ),
+                capacity=CapacityMetrics(current_cameras=0, note="Hardware metrics unavailable"),
             )
+
+
+# ============================================================================
+# Capacity from measured load
+# ============================================================================
+
+#: Utilisation samples are averaged over this window: one NVML or psutil
+#: reading is an instant, and swings by tens of percent between polls.
+LOAD_WINDOW_SECONDS = 120.0
+
+_load_samples: deque[tuple[float, float | None, float | None]] = deque()
+
+
+def record_load_sample(
+    gpu_util: float | None,
+    cpu_util: float | None,
+    now: float | None = None,
+) -> tuple[float | None, float | None]:
+    """Add a (GPU, CPU) utilisation sample; return the window averages."""
+    now = time.monotonic() if now is None else now
+    _load_samples.append((now, gpu_util, cpu_util))
+    while _load_samples and now - _load_samples[0][0] > LOAD_WINDOW_SECONDS:
+        _load_samples.popleft()
+
+    def avg(values: list[float]) -> float | None:
+        return sum(values) / len(values) if values else None
+
+    return (
+        avg([g for _, g, _ in _load_samples if g is not None]),
+        avg([c for _, _, c in _load_samples if c is not None]),
+    )
+
+
+def reset_load_samples() -> None:
+    """For tests."""
+    _load_samples.clear()
+
+
+def estimate_capacity(
+    *,
+    live_cameras: int,
+    running_models: int,
+    gpu_util_percent: float | None,
+    cpu_util_percent: float | None,
+    target_percent: int,
+) -> CapacityMetrics:
+    """How many cameras the hardware could carry, from what it carries now.
+
+    Each resource's utilisation is divided by the live cameras to get the
+    load of one camera at today's models per camera; the estimate is how
+    many such cameras fit under ``target_percent`` on the resource that runs
+    out first. GPU memory is not a limit here: store models are loaded once
+    and shared, so another camera on the same models adds compute, not
+    weights. Host CPU includes everything on the host (VAS, decoding, the
+    databases), so the CPU figure errs on the safe side.
+    """
+    models_per_camera = round(running_models / live_cameras, 1) if live_cameras else None
+    base = dict(
+        current_cameras=live_cameras,
+        running_models=running_models,
+        models_per_camera=models_per_camera,
+        target_percent=target_percent,
+    )
+    if live_cameras == 0:
+        return CapacityMetrics(**base, note="No live cameras to measure the load from")
+
+    per_camera: dict[str, float] = {}
+    if gpu_util_percent is not None and gpu_util_percent > 0:
+        per_camera["gpu"] = gpu_util_percent / live_cameras
+    if cpu_util_percent is not None and cpu_util_percent > 0:
+        per_camera["cpu"] = cpu_util_percent / live_cameras
+    if not per_camera:
+        return CapacityMetrics(**base, note="No utilisation reading to measure the load from")
+
+    fits = {r: int(target_percent // load) for r, load in per_camera.items()}
+    limited_by = min(fits, key=lambda r: fits[r])
+    max_cameras = fits[limited_by]
+    headroom = (
+        max(0, int(round((max_cameras - live_cameras) / max_cameras * 100))) if max_cameras else 0
+    )
+    return CapacityMetrics(
+        **base,
+        estimated_max_cameras=max_cameras,
+        headroom_percent=headroom,
+        limited_by=limited_by,  # type: ignore[arg-type]
+        load_per_camera_percent=round(per_camera[limited_by], 1),
+    )
